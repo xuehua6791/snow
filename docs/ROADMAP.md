@@ -11,7 +11,7 @@
 | V0.7_CLOUD_MONITOR | 部署、自动更新和预警 |
 | V1.0_RELEASE | 稳定发行 |
 
-V0.1 须通过可复现验收和人工审查。其他阶段仅有扩展边界。测试的分项结果以 [验收报告](../reports/V0.1_FOUNDATION_REPORT.md) 为准。
+V0.1 的测试分项结果以 [验收报告](../reports/V0.1_FOUNDATION_REPORT.md) 为准。用户已试用预览并同意后续推进。实施顺序与各阶段自验条件见 [开发任务流](EXECUTION_PLAN.md)。
 
 ## 已记录的后续使用需求
 
