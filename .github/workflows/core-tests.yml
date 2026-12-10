@@ -24,7 +24,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: uv sync --locked
-      - run: uv run --locked ruff check backend
+      - run: uv run --locked ruff check backend scripts/*.py
       - run: uv run --locked pytest
       - run: uv run --locked alembic -c backend/alembic.ini upgrade head
       - run: uv run --locked alembic -c backend/alembic.ini check

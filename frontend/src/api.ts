@@ -50,6 +50,8 @@ export interface Update {
   attempted_utc: string
   retrieved_utc: string | null
   last_success_utc: string | null
+  last_failure_utc: string | null
+  last_failure_reason: string | null
   rows: number
   reason: string | null
 }

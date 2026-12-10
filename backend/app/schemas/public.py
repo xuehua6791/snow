@@ -57,6 +57,8 @@ class UpdateResult(BaseModel):
     inserted: int
     reason: str | None
     last_success_utc: datetime | None
+    last_failure_utc: datetime | None
+    last_failure_reason: str | None
 
 
 class Quality(BaseModel):

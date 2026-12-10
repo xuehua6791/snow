@@ -11,7 +11,7 @@ from app.providers.akshare import VERSION, AKShareProvider
 from app.providers.base import Call, Provider
 from app.providers.catalog import STATEMENTS, calls
 from app.repositories.observations import ensure_security, ensure_source, revision_digest, store_rows
-from sqlalchemy import Engine, func, select
+from sqlalchemy import Engine, func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -84,6 +84,8 @@ def ingest_call(
     source = f"akshare:{call.function}@{version}"
     try:
         with Session(engine) as session, session.begin():
+            if engine.dialect.name == "sqlite":
+                session.execute(text("BEGIN IMMEDIATE"))
             security = ensure_security(session, identity)
             ensure_source(session, source, call.publisher, version)
             if rows and retrieved is not None:

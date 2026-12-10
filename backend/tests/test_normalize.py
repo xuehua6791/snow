@@ -2,14 +2,18 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-
 from app.core.normalize import number, parse_date, security_id
 
 
-@pytest.mark.parametrize(("raw", "expected"), [
-    ("000786", "SZ.000786"), ("sh600206", "SH.600206"), ("603960.SH", "SH.603960"),
-    (" BJ:920001 ", "BJ.920001"),
-])
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("000786", "SZ.000786"),
+        ("sh600206", "SH.600206"),
+        ("603960.SH", "SH.603960"),
+        (" BJ:920001 ", "BJ.920001"),
+    ],
+)
 def test_normalizes_a_share_codes(raw, expected):
     assert security_id(raw) == expected
 

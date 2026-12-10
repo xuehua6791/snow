@@ -4,24 +4,30 @@ from datetime import date, datetime, time, timedelta
 
 from app.models import FetchRun, Observation, Security, Source
 from app.pipelines.normalize import FORMAT_VERSION, Row
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
+
+
+def insert_identity(session: Session, model, **values) -> None:
+    # Target both supported databases without relying on a read-before-insert race.
+    insert = sqlite_insert if session.get_bind().dialect.name == "sqlite" else pg_insert
+    session.execute(insert(model).values(**values).on_conflict_do_nothing(index_elements=["id"]))
 
 
 def ensure_security(session: Session, identity: str) -> Security:
     security = session.get(Security, identity)
     if security is None:
         exchange, code = identity.split(".")
-        security = Security(id=identity, code=code, exchange=exchange)
-        session.add(security)
-        session.flush()
+        insert_identity(session, Security, id=identity, code=code, exchange=exchange)
+        security = session.get(Security, identity)
     return security
 
 
 def ensure_source(session: Session, source: str, publisher: str, version: str) -> None:
     if session.get(Source, source) is None:
-        session.add(Source(id=source, publisher=publisher, adapter_version=version))
-        session.flush()
+        insert_identity(session, Source, id=source, publisher=publisher, adapter_version=version)
 
 
 def revision_digest(row: Row) -> str:
@@ -91,10 +97,19 @@ def latest_rows(
     conditions = [Observation.security_id == identity, Observation.dataset.in_(datasets)]
     if source:
         conditions.append(Observation.source_id == source)
+    if as_of == date.min:
+        return []
     if as_of:
         cutoff = datetime.combine(as_of, time.min) - timedelta(hours=8)
         # Date-only announcements are usable from the next Shanghai calendar day.
-        conditions.extend((Observation.retrieved_at < cutoff, Observation.disclosed < as_of))
+        conditions.extend(
+            (
+                Observation.retrieved_at < cutoff,
+                Observation.disclosed < as_of,
+                or_(Observation.upstream_updated.is_(None), Observation.upstream_updated < as_of),
+                or_(Observation.period.is_(None), Observation.period < as_of),
+            )
+        )
     window = (
         select(
             Observation.id,
@@ -119,7 +134,10 @@ def latest_rows(
     return list(session.scalars(query))
 
 
-def latest_fetches(session: Session, identity: str) -> list[FetchRun]:
+def latest_fetches(session: Session, identity: str, status: str | None = None) -> list[FetchRun]:
+    conditions = [FetchRun.security_id == identity]
+    if status:
+        conditions.append(FetchRun.status == status)
     window = (
         select(
             FetchRun.id,
@@ -130,7 +148,7 @@ def latest_fetches(session: Session, identity: str) -> list[FetchRun]:
             )
             .label("position"),
         )
-        .where(FetchRun.security_id == identity)
+        .where(*conditions)
         .subquery()
     )
     return list(

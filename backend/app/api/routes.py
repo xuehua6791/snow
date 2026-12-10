@@ -136,6 +136,10 @@ def market(symbol: str, session: Database, days: Annotated[int, Query(ge=1, le=1
 def updates(symbol: str, session: Database):
     identity = registered(session, symbol).id
     rows = latest_fetches(session, identity)
+    failures = {
+        (item.dataset, item.variant, item.source_id): item
+        for item in latest_fetches(session, identity, "failed")
+    }
     source_ids = {item.source_id for item in rows}
     publishers = {
         row.id: row.publisher
@@ -151,22 +155,28 @@ def updates(symbol: str, session: Database):
             .group_by(FetchRun.dataset, FetchRun.variant, FetchRun.source_id),
         )
     }
-    return [
-        UpdateResult(
-            dataset=row.dataset,
-            variant=row.variant,
-            source=row.source_id,
-            publisher=publishers[row.source_id],
-            status=row.status,
-            attempted_utc=row.attempted_at,
-            retrieved_utc=row.retrieved_at,
-            rows=row.rows,
-            inserted=row.inserted,
-            reason=row.message,
-            last_success_utc=last_success.get((row.dataset, row.variant, row.source_id)),
+    result = []
+    for row in rows:
+        key = (row.dataset, row.variant, row.source_id)
+        failure = failures.get(key)
+        result.append(
+            UpdateResult(
+                dataset=row.dataset,
+                variant=row.variant,
+                source=row.source_id,
+                publisher=publishers[row.source_id],
+                status=row.status,
+                attempted_utc=row.attempted_at,
+                retrieved_utc=row.retrieved_at,
+                rows=row.rows,
+                inserted=row.inserted,
+                reason=row.message,
+                last_success_utc=last_success.get(key),
+                last_failure_utc=failure.attempted_at if failure else None,
+                last_failure_reason=failure.message if failure else None,
+            )
         )
-        for row in rows
-    ]
+    return result
 
 
 @router.get("/securities/{symbol}/quality", response_model=Quality)

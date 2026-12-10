@@ -194,7 +194,8 @@ onBeforeUnmount(() => {
             <div><dt>数据来源</dt><dd>{{ entry.publisher }} · {{ entry.source }}</dd></div>
             <div><dt>上次尝试</dt><dd>{{ displayDate(entry.attempted_utc) }}</dd></div>
             <div><dt>最后成功获取</dt><dd>{{ displayDate(entry.last_success_utc) }}</dd></div>
-            <div v-if="entry.reason"><dt>失败原因</dt><dd>{{ entry.reason }}</dd></div>
+            <div v-if="entry.last_failure_utc"><dt>最后失败</dt><dd>{{ displayDate(entry.last_failure_utc) }}</dd></div>
+            <div v-if="entry.last_failure_reason"><dt>失败原因</dt><dd>{{ entry.last_failure_reason }}</dd></div>
           </dl>
         </details>
       </section>

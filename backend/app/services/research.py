@@ -46,7 +46,14 @@ def computed(session: Session, identity: str, period: date | None, as_of: date |
             "inputs": [],
             "available_periods": available,
         }
-    previous_period = selected.replace(year=selected.year - 1) if selected.year > 1 else None
+    previous_period = next(
+        (
+            other
+            for other in available
+            if (other.year, other.month, other.day) == (selected.year - 1, selected.month, selected.day)
+        ),
+        None,
+    )
     annual = (selected.month, selected.day) == (12, 31)
     current = [row for row in rows if row.period == selected]
     previous = [row for row in rows if row.period == previous_period]
