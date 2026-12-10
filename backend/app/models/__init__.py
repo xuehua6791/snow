@@ -1,0 +1,77 @@
+from datetime import date, datetime
+
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Security(Base):
+    __tablename__ = "security"
+
+    id: Mapped[str] = mapped_column(String(10), primary_key=True)
+    code: Mapped[str] = mapped_column(String(6), index=True)
+    exchange: Mapped[str] = mapped_column(String(3))
+    name: Mapped[str | None] = mapped_column(String(160), index=True)
+
+
+class Source(Base):
+    __tablename__ = "source"
+
+    id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    publisher: Mapped[str] = mapped_column(String(40))
+    adapter_version: Mapped[str] = mapped_column(String(30))
+
+
+class FetchRun(Base):
+    __tablename__ = "fetch_run"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    security_id: Mapped[str] = mapped_column(ForeignKey("security.id"), index=True)
+    source_id: Mapped[str] = mapped_column(ForeignKey("source.id"))
+    dataset: Mapped[str] = mapped_column(String(24))
+    variant: Mapped[str] = mapped_column(String(24))
+    attempted_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    retrieved_at: Mapped[datetime | None] = mapped_column(DateTime)
+    status: Mapped[str] = mapped_column(String(18))
+    rows: Mapped[int]
+    inserted: Mapped[int]
+    message: Mapped[str | None] = mapped_column(Text)
+
+
+class Observation(Base):
+    """Immutable source row and its standardized rendition."""
+
+    __tablename__ = "observation"
+    __table_args__ = (
+        UniqueConstraint("security_id", "source_id", "dataset", "natural_key", "revision"),
+        Index("ix_observation_lookup", "security_id", "dataset", "period"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    security_id: Mapped[str] = mapped_column(ForeignKey("security.id"))
+    source_id: Mapped[str] = mapped_column(ForeignKey("source.id"))
+    dataset: Mapped[str] = mapped_column(String(24))
+    natural_key: Mapped[str] = mapped_column(String(250))
+    period: Mapped[date | None]
+    disclosed: Mapped[date | None]
+    upstream_updated: Mapped[date | None]
+    period_kind: Mapped[str] = mapped_column(String(24))
+    revision: Mapped[int]
+    digest: Mapped[str] = mapped_column(String(64))
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime)
+    quality: Mapped[str] = mapped_column(String(24))
+    raw: Mapped[dict] = mapped_column(JSON)
+    values: Mapped[dict] = mapped_column(JSON)
+
+
+class QualityCheck(Base):
+    __tablename__ = "quality_check"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("fetch_run.id"), index=True)
+    severity: Mapped[str] = mapped_column(String(16))
+    rule: Mapped[str] = mapped_column(String(64))
+    detail: Mapped[str] = mapped_column(Text)
