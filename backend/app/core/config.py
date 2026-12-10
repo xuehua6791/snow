@@ -1,0 +1,28 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="VC_", env_file=ROOT / ".env", extra="ignore")
+
+    database_url: str = ""
+    host: str = "127.0.0.1"
+    port: int = 3000
+    http_timeout: float = Field(12, gt=0, le=90)
+    request_interval: float = Field(0.5, ge=0.25)
+    cache_hours: int = Field(12, ge=0)
+    data_dir: Path = ROOT / "data"
+
+    @property
+    def db_url(self) -> str:
+        return self.database_url or f"sqlite:///{(self.data_dir / 'valuecompass.sqlite3').as_posix()}"
+
+
+@lru_cache
+def settings() -> Settings:
+    return Settings()

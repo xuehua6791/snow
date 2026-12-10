@@ -1,0 +1,153 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from app.core.db import make_engine
+from app.main import create_app
+from app.models import Observation, QualityCheck, Security
+from app.pipelines.ingest import ingest_call, prepare_rows
+from app.providers.akshare import VERSION
+from app.providers.base import Call, FetchError, Response
+from app.repositories.observations import latest_rows
+from fastapi.testclient import TestClient
+from sqlalchemy import func, inspect, select
+from sqlalchemy.orm import Session
+
+pytestmark = pytest.mark.integration
+ROOT = Path(__file__).resolve().parents[2]
+IDENTITY = "SZ.000001"
+CALL = Call("income", "模拟来源", "fixture", {})
+PERIOD = date(2025, 12, 31)
+START, END = date(2025, 1, 1), date(2026, 6, 1)
+STAMP = datetime(2026, 3, 1, 0)
+
+
+def raw(amount=100):
+    return {
+        "SECURITY_CODE": "000001",
+        "REPORT_DATE": "2025-12-31",
+        "REPORT_TYPE": "年报",
+        "NOTICE_DATE": "2026-02-28",
+        "UPDATE_DATE": "2026-02-28",
+        "CURRENCY": "CNY",
+        "OPERATE_INCOME": amount,
+        "OPERATE_COST": 0,
+        "NETPROFIT": -3,
+    }
+
+
+class FakeProvider:
+    def __init__(self, rows, stamp=STAMP, cached=False):
+        self.rows = rows
+        self.stamp = stamp
+        self.cached = cached
+
+    def fetch(self, call, *, refresh=False):
+        if isinstance(self.rows, Exception):
+            raise self.rows
+        return Response(VERSION, self.stamp, self.rows, self.cached)
+
+
+@pytest.fixture
+def isolated_db(monkeypatch, tmp_path):
+    from app.core.config import settings
+
+    monkeypatch.setenv("VC_DATABASE_URL", f"sqlite:///{(tmp_path / 'test.db').as_posix()}")
+    settings.cache_clear()
+    migrations = Config(str(ROOT / "backend" / "alembic.ini"))
+    command.upgrade(migrations, "head")
+    engine = make_engine(settings())
+    yield engine, migrations, settings()
+    engine.dispose()
+    settings.cache_clear()
+
+
+def test_migration_round_trip(isolated_db):
+    engine, migrations, _ = isolated_db
+    assert {"security", "observation", "source", "fetch_run", "quality_check"} <= set(
+        inspect(engine).get_table_names()
+    )
+    command.check(migrations)
+    command.downgrade(migrations, "base")
+    assert "observation" not in inspect(engine).get_table_names()
+    command.upgrade(migrations, "head")
+    assert "quality_check" in inspect(engine).get_table_names()
+
+
+def test_writes_are_idempotent_and_keep_revisions(isolated_db):
+    engine, _, _ = isolated_db
+    a = ingest_call(engine, FakeProvider([raw(), raw()]), IDENTITY, CALL, START, END, False)
+    b = ingest_call(engine, FakeProvider([raw()], cached=True), IDENTITY, CALL, START, END, False)
+    revised = ingest_call(
+        engine, FakeProvider([raw(110)], datetime(2026, 3, 5)), IDENTITY, CALL, START, END, False
+    )
+    stale = ingest_call(engine, FakeProvider([raw()]), IDENTITY, CALL, START, END, False)
+    assert (a["inserted"], b["inserted"], revised["inserted"], stale["inserted"]) == (1, 0, 1, 0)
+    with Session(engine) as session:
+        assert session.scalar(select(func.count(Observation.id))) == 2
+        recent = latest_rows(session, IDENTITY, ("income",))
+        assert recent[0].values["revenue"]["value"] == "110"
+        assert recent[0].values["cost"]["value"] == "0"
+        assert recent[0].values["adjusted_parent_profit"]["value"] is None
+        assert latest_rows(session, IDENTITY, ("income",), as_of=date(2026, 3, 1)) == []
+        historical = latest_rows(session, IDENTITY, ("income",), as_of=date(2026, 3, 3))
+        assert len(historical) == 1 and historical[0].revision == 1
+        assert "duplicate_source_row" in session.scalars(select(QualityCheck.rule)).all()
+
+
+def test_disclosure_must_precede_analysis_date(isolated_db):
+    engine, _, _ = isolated_db
+    ingest_call(
+        engine, FakeProvider([raw() | {"NOTICE_DATE": "2026-03-03"}]), IDENTITY, CALL, START, END, False
+    )
+    with Session(engine) as session:
+        assert latest_rows(session, IDENTITY, ("income",), as_of=date(2026, 3, 3)) == []
+        assert len(latest_rows(session, IDENTITY, ("income",), as_of=date(2026, 3, 4))) == 1
+
+
+def test_conflicting_rows_are_quarantined():
+    entries, issues = prepare_rows(
+        IDENTITY, CALL, [raw(), raw(110), raw() | {"SECURITY_CODE": "600103"}], START, END
+    )
+    assert not entries
+    assert {rule for rule, _ in issues} == {"conflicting_source_rows", "invalid_row", "no_usable_rows"}
+
+
+def test_api_and_failed_fetch_preserve_last_good_snapshot(isolated_db):
+    engine, _, config = isolated_db
+    ingest_call(engine, FakeProvider([raw()]), IDENTITY, CALL, START, END, False)
+    failed = ingest_call(engine, FakeProvider(FetchError("模拟上游超时")), IDENTITY, CALL, START, END, False)
+    assert failed["status"] == "failed"
+    with TestClient(create_app(config)) as client:
+        assert client.get("/api/v1/health").json()["database_revision"] == "0001"
+        assert client.get("/api/v1/version").json()["stage"] == "V0.1_FOUNDATION"
+        assert client.get("/api/v1/securities", params={"query": "0000"}).json()[0]["id"] == IDENTITY
+        assert client.get("/api/v1/securities", params={"query": "%"}).json() == []
+        assert client.get("/api/v1/securities", params={"query": " "}).status_code == 422
+        for path in ("bad", "000001/metrics?period=wrong", "000001/market?days=0"):
+            response = client.get(f"/api/v1/securities/{path}")
+            assert response.status_code == 422 and "error" in response.json()
+        assert client.get("/api/v1/securities/600103").status_code == 404
+        result = client.get("/api/v1/securities/000001/updates").json()[0]
+        assert result["last_success_utc"] == STAMP.isoformat() and result["retrieved_utc"] is None
+        assert result["status"] == "failed" and result["reason"] == "模拟上游超时"
+        assert client.get("/api/v1/securities/000001/statements").json()[0]["period"] == PERIOD.isoformat()
+        result = client.get("/api/v1/securities/000001/quality").json()
+        assert result["current_fields"]["income"] == {"known": 3, "total": 8}
+    with Session(engine) as session:
+        assert session.scalar(select(func.count(Security.id))) == 1
+
+
+def test_parallel_ingests_preserve_unique_revision(isolated_db):
+    engine, _, _ = isolated_db
+
+    def ingest():
+        return ingest_call(engine, FakeProvider([raw()]), IDENTITY, CALL, START, END, False)
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        runs = list(workers.map(lambda _: ingest(), range(2)))
+    assert [run["status"] for run in runs] == ["ok", "ok"]
+    assert sorted(run["inserted"] for run in runs) == [0, 1]
