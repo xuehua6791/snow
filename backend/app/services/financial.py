@@ -32,8 +32,12 @@ def growth(current: Decimal, previous: Decimal) -> Decimal:
 
 
 def calculate(
-    current: Values, previous: Values | None = None, *,
-    annual: bool, sector: str, market: Values | None = None,
+    current: Values,
+    previous: Values | None = None,
+    *,
+    annual: bool,
+    sector: str,
+    market: Values | None = None,
 ) -> dict[str, Metric]:
     """Market inputs must be verified by the caller to share one valuation reference date."""
     metrics = {}
@@ -90,8 +94,18 @@ def calculate(
             raise Unavailable("unmatched_market_date")
         return value(key, market)
 
-    restricted = {"roe", "roa", "roic", "gross_margin", "fcf", "debt_asset_ratio",
-                  "interest_bearing_debt", "current_ratio", "interest_coverage", "fcf_yield"}
+    restricted = {
+        "roe",
+        "roa",
+        "roic",
+        "gross_margin",
+        "fcf",
+        "debt_asset_ratio",
+        "interest_bearing_debt",
+        "current_ratio",
+        "interest_coverage",
+        "fcf_yield",
+    }
 
     def add(name: str, unit: str, formula: Callable[[], Decimal], *, annual_only: bool = False) -> None:
         try:
@@ -110,8 +124,11 @@ def calculate(
     add("gross_margin", "ratio", lambda: 1 - ratio("cost", "revenue"))
     add("net_margin", "ratio", lambda: ratio("net_income", "revenue"))
     add("revenue_growth", "ratio", lambda: growth(value("revenue"), old("revenue")))
-    add("adjusted_profit_growth", "ratio",
-        lambda: growth(value("adjusted_parent_profit"), old("adjusted_parent_profit")))
+    add(
+        "adjusted_profit_growth",
+        "ratio",
+        lambda: growth(value("adjusted_parent_profit"), old("adjusted_parent_profit")),
+    )
     add("operating_cash_to_profit", "multiple", lambda: ratio("operating_cash", "net_income"))
     add("fcf", "CNY", fcf)
     add("debt_asset_ratio", "ratio", lambda: ratio("liability", "assets"))
@@ -121,8 +138,11 @@ def calculate(
     add("goodwill_to_equity", "ratio", lambda: ratio("goodwill", "equity"))
     add("pe", "multiple", lambda: positive(quoted("market_cap")) / positive(quoted("ttm_parent_income")))
     add("pb", "multiple", lambda: positive(quoted("market_cap")) / positive(quoted("parent_equity")))
-    add("dividend_yield", "ratio",
-        lambda: quoted("ttm_cash_dividends_per_share") / positive(quoted("unadjusted_close")))
+    add(
+        "dividend_yield",
+        "ratio",
+        lambda: quoted("ttm_cash_dividends_per_share") / positive(quoted("unadjusted_close")),
+    )
     add("fcf_yield", "ratio", lambda: quoted("ttm_fcf") / positive(quoted("market_cap")))
     return metrics
 

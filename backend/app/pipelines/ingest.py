@@ -2,10 +2,6 @@ import argparse
 import json
 from datetime import date, timedelta
 
-from sqlalchemy import Engine, func, select
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
-
 from app.core.config import settings
 from app.core.db import make_engine
 from app.core.normalize import security_id, utc_now
@@ -15,10 +11,17 @@ from app.providers.akshare import VERSION, AKShareProvider
 from app.providers.base import Call, Provider
 from app.providers.catalog import STATEMENTS, calls
 from app.repositories.observations import ensure_security, ensure_source, revision_digest, store_rows
+from sqlalchemy import Engine, func, select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 
 def prepare_rows(
-    identity: str, call: Call, raw_rows: list[dict], start: date, end: date,
+    identity: str,
+    call: Call,
+    raw_rows: list[dict],
+    start: date,
+    end: date,
 ) -> tuple[list[Row], list[tuple[str, str]]]:
     groups = {}
     conflicts = set()
@@ -54,8 +57,13 @@ def prepare_rows(
 
 
 def ingest_call(
-    engine: Engine, provider: Provider, identity: str, call: Call,
-    start: date, end: date, refresh: bool,
+    engine: Engine,
+    provider: Provider,
+    identity: str,
+    call: Call,
+    start: date,
+    end: date,
+    refresh: bool,
 ) -> dict:
     attempted = utc_now()
     retrieved = None
@@ -87,59 +95,102 @@ def ingest_call(
                     if industry:
                         store_rows(session, security, source, "industry", retrieved, [industry])
             run = FetchRun(
-                security_id=identity, source_id=source, dataset=call.dataset, variant=call.variant,
-                attempted_at=attempted, retrieved_at=retrieved, status=status, rows=len(rows),
-                inserted=inserted, message=message,
+                security_id=identity,
+                source_id=source,
+                dataset=call.dataset,
+                variant=call.variant,
+                attempted_at=attempted,
+                retrieved_at=retrieved,
+                status=status,
+                rows=len(rows),
+                inserted=inserted,
+                message=message,
             )
             session.add(run)
             session.flush()
-            session.add_all(QualityCheck(
-                run_id=run.id, severity="error" if status == "failed" else "warning",
-                rule=rule, detail=detail[:400],
-            ) for rule, detail in issues)
+            session.add_all(
+                QualityCheck(
+                    run_id=run.id,
+                    severity="error" if status == "failed" else "warning",
+                    rule=rule,
+                    detail=detail[:400],
+                )
+                for rule, detail in issues
+            )
     except SQLAlchemyError as exc:
         status, message, inserted = "failed", f"事务已回滚 ({type(exc).__name__})", 0
         with Session(engine) as session, session.begin():
             ensure_security(session, identity)
             ensure_source(session, source, call.publisher, version)
-            run = FetchRun(security_id=identity, source_id=source, dataset=call.dataset, variant=call.variant,
-                           attempted_at=attempted, retrieved_at=None, status=status, rows=len(rows),
-                           inserted=0, message=message)
+            run = FetchRun(
+                security_id=identity,
+                source_id=source,
+                dataset=call.dataset,
+                variant=call.variant,
+                attempted_at=attempted,
+                retrieved_at=None,
+                status=status,
+                rows=len(rows),
+                inserted=0,
+                message=message,
+            )
             session.add(run)
             session.flush()
-            session.add(QualityCheck(run_id=run.id, severity="error", rule="transaction_rollback",
-                                     detail=message))
-    return {"security": identity, "dataset": call.dataset, "variant": call.variant,
-            "source": source, "status": status, "rows": len(rows), "inserted": inserted,
-            "message": message, "quality_checks": len(issues),
-            "retrieved_utc": retrieved.isoformat() if retrieved else None}
+            session.add(
+                QualityCheck(run_id=run.id, severity="error", rule="transaction_rollback", detail=message)
+            )
+    return {
+        "security": identity,
+        "dataset": call.dataset,
+        "variant": call.variant,
+        "source": source,
+        "status": status,
+        "rows": len(rows),
+        "inserted": inserted,
+        "message": message,
+        "quality_checks": len(issues),
+        "retrieved_utc": retrieved.isoformat() if retrieved else None,
+    }
 
 
 def bounds(engine: Engine, identity: str, start: date, incremental: bool) -> tuple[date, date]:
     if not incremental:
         return start, start
     with Session(engine) as session:
-        price = session.scalar(select(func.max(Observation.period)).where(
-            Observation.security_id == identity, Observation.dataset == "price",
-        ))
-        disclosure = session.scalar(select(func.max(Observation.disclosed)).where(
-            Observation.security_id == identity, Observation.dataset == "disclosure",
-        ))
-    return tuple(max(start, value - timedelta(days=14)) if value else start
-                 for value in (price, disclosure))
+        price = session.scalar(
+            select(func.max(Observation.period)).where(
+                Observation.security_id == identity,
+                Observation.dataset == "price",
+            )
+        )
+        disclosure = session.scalar(
+            select(func.max(Observation.disclosed)).where(
+                Observation.security_id == identity,
+                Observation.dataset == "disclosure",
+            )
+        )
+    return tuple(max(start, value - timedelta(days=14)) if value else start for value in (price, disclosure))
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="获取并保存真实 A 股数据")
     parser.add_argument("symbols", nargs="+", type=security_id)
-    parser.add_argument("--start", type=date.fromisoformat,
-                        default=date(date.today().year - 5, 1, 1))
+    parser.add_argument("--start", type=date.fromisoformat, default=date(date.today().year - 5, 1, 1))
     parser.add_argument("--end", type=date.fromisoformat, default=date.today())
     parser.add_argument("--refresh", action="store_true")
     parser.add_argument("--full", action="store_true")
-    parser.add_argument("--only", nargs="+", choices=(
-        "profile", "price", *STATEMENTS, "valuation", "dividend", "disclosure",
-    ))
+    parser.add_argument(
+        "--only",
+        nargs="+",
+        choices=(
+            "profile",
+            "price",
+            *STATEMENTS,
+            "valuation",
+            "dividend",
+            "disclosure",
+        ),
+    )
     args = parser.parse_args()
     if args.start > args.end:
         parser.error("开始日期晚于结束日期")

@@ -1,0 +1,11 @@
+{
+  "version": "design-0.1",
+  "executable": false,
+  "quality_weight": 75,
+  "valuation_weight": 25,
+  "quality": {"profitability": 20, "growth": 15, "cash_flow": 15, "financial_health": 15, "operations": 10},
+  "valuation": {"pe": 8, "pb": 4, "historical_percentile": 8, "fcf_yield": 5},
+  "thresholds": {},
+  "sectors": {},
+  "vetoes": []
+}

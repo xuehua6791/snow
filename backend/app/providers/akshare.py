@@ -30,10 +30,12 @@ class AKShareProvider:
             self.last_start = time.monotonic()
             try:
                 subprocess.run(
-                    [sys.executable, str(Path(__file__).with_name("worker.py"))],
+                    [sys.executable, "-P", str(Path(__file__).with_name("worker.py"))],
                     input=json.dumps(request, ensure_ascii=True).encode("ascii"),
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                    timeout=self.config.http_timeout, check=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=self.config.http_timeout,
+                    check=True,
                 )
                 result = json.loads(output.read_text(encoding="utf-8"))
             except subprocess.TimeoutExpired as exc:
@@ -67,7 +69,11 @@ class AKShareProvider:
         if result["rows"] and self.config.cache_hours:
             result["retrieved_at"] = retrieved.isoformat()
             with tempfile.NamedTemporaryFile(
-                mode="w", encoding="utf-8", dir=self.cache, suffix=".tmp", delete=False,
+                mode="w",
+                encoding="utf-8",
+                dir=self.cache,
+                suffix=".tmp",
+                delete=False,
             ) as handle:
                 temporary = Path(handle.name)
                 json.dump(result, handle, ensure_ascii=False)

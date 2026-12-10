@@ -3,8 +3,17 @@ from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 
 SECURITY = re.compile(r"(?:(SH|SZ|BJ)[.:-]?)?([0-9]{6})(?:[.:-](SH|SZ|BJ))?", re.I)
-UNITS = {"CNY": 1, "万元": 10_000, "亿元": 100_000_000, "shares": 1, "万股": 10_000,
-         "percent": Decimal("0.01"), "ratio": 1, "multiple": 1, "CNY/share": 1}
+UNITS = {
+    "CNY": 1,
+    "万元": 10_000,
+    "亿元": 100_000_000,
+    "shares": 1,
+    "万股": 10_000,
+    "percent": Decimal("0.01"),
+    "ratio": 1,
+    "multiple": 1,
+    "CNY/share": 1,
+}
 
 
 def security_id(value: str) -> str:

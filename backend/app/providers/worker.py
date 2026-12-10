@@ -10,9 +10,17 @@ def main() -> int:
     request = json.load(sys.stdin)
     try:
         data = getattr(ak, request["function"])(**request["arguments"])
-        result = {"version": ak.__version__, "rows": json.loads(data.to_json(
-            orient="records", force_ascii=False, date_format="iso", double_precision=15,
-        ))}
+        result = {
+            "version": ak.__version__,
+            "rows": json.loads(
+                data.to_json(
+                    orient="records",
+                    force_ascii=False,
+                    date_format="iso",
+                    double_precision=15,
+                )
+            ),
+        }
     except Exception as exc:
         result = {"error": f"{type(exc).__name__}: {str(exc)[:240]}"}
     with open(request["output"], "w", encoding="utf-8") as output:

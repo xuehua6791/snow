@@ -1,5 +1,4 @@
 from alembic import context
-
 from app.core.config import settings
 from app.core.db import make_engine
 from app.models import Base
