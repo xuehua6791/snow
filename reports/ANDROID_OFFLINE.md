@@ -21,7 +21,7 @@
 
 APK 不包含原始数据库、缓存、用户分组、密钥或签名证书的私钥。源码、构建脚本与验证方法见 [Android 离线安装包](../README.md#android-离线安装包)。
 
-运行同版本 APK 的端到端测试。先在专用 Android 10 测试设备开启飞行模式，使用 390 × 780 的 160 dpi 屏幕配置。
+在 `f736ad3` 提交上运行本报告同版本 APK 的端到端测试。先在专用 Android 10 测试设备开启飞行模式，使用 390 × 780 的 160 dpi 屏幕配置。
 
 ```bash
 adb install --no-incremental -r ValueCompass-Android.apk

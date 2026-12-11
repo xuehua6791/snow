@@ -118,3 +118,19 @@ uv run --locked python -m app.pipelines.breadth rank --period 2026-09-30
 收盘后模式使用 `quotes close` 与 `breadth rank --mode close`，仅在上海时间 17:00 后抓取当日时间戳满足收盘要求的行情。正式榜仍按完整覆盖门槛发布。运行 `daily` 会接续这套采集。在常驻设备上可设置 `VC_RUN_DAILY_WORKER=true` 启动受应用监护的交易日工作进程，`VC_DAILY_WORKER_BUDGET` 控制逐股采集数量。默认关闭。可用 `/api/v1/operations/status` 查看进程开关和最近更新结果。
 
 本次真实行情、利润匹配、Windows 托管验证和移动浏览器证据见 [V0.8 验证记录](reports/V0.8_MARKET_COVERAGE.md)。
+
+## Android 全市场搜索与主动评测
+
+Android 构建包内置最新可核验沪深京 A 股名单和盘中研究快照。搜索支持代码与名称，价值榜按研究分降序，按同分证券代码排序。可以叠加交易板块与上证指数实际成分范围。ST 独立查看，缺少可比研究分的范围显示未评分证券。榜单研究分用于初筛，与个股综合评测的规则不同。
+
+点击「主动评测」。先用已披露的随包资料查看适用的快照初评。新财报与正式规则的个股评测需要配对自己的研究服务，应用会显示采集结果及评分覆盖。APK 本身未预设服务地址。
+
+在持续运行的 Linux 或 Windows 设备上完成迁移并刷新上市名单。在项目根目录的 `.env` 配置自行生成的随机 `VC_MOBILE_TOKEN`。启动仅移动端接口的本地进程。
+
+```text
+cd backend
+uv run --locked python -m app.pipelines.market universe
+uv run --locked python -m app.mobile_server
+```
+
+该进程默认只在 `127.0.0.1:3001` 提供带密钥的名单和个股评测端点。用已有私有 HTTPS 入口连接此端口。手机在「公司数据 → 连接研究服务」填写 HTTPS 根地址和密钥。密钥仅在当前 App 会话中使用，评测快照可在手机上保存。后台更新需保持服务进程运行。发行记录见 [Android 市场研究版验收](reports/ANDROID_MARKET_RESEARCH.md)。

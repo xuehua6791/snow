@@ -141,7 +141,7 @@ def rank_rows(candidates: list[dict]) -> list[dict]:
     return sorted(eligible, key=lambda row: (-row["score"], row["security"]))
 
 
-def build_pe_board(session: Session, period: date, capture: QuoteCapture) -> MarketPEBoard:
+def pe_board_payload(session: Session, period: date, capture: QuoteCapture) -> dict:
     started = datetime.fromisoformat(capture.payload["started_utc"])
     archive = archives_at(session, period, started)
     if len(archive) != len(required_periods(period)):
@@ -197,7 +197,7 @@ def build_pe_board(session: Session, period: date, capture: QuoteCapture) -> Mar
             }
         )
     ranked = rank_rows(heads)
-    result = {
+    return {
         "method": METHOD,
         "formal": False,
         "period": period.isoformat(),
@@ -219,8 +219,13 @@ def build_pe_board(session: Session, period: date, capture: QuoteCapture) -> Mar
             }
             for a in archive
         ],
-        "entries": [{"rank": i, **row} for i, row in enumerate(ranked[:100], 1)],
+        "entries": [{"rank": i, **row} for i, row in enumerate(ranked, 1)],
     }
+
+
+def build_pe_board(session: Session, period: date, capture: QuoteCapture) -> MarketPEBoard:
+    result = pe_board_payload(session, period, capture)
+    result["entries"] = result["entries"][:100]
     key = hashlib.sha256(json.dumps(result, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
     insert_identity(
         session, MarketPEBoard, id=key, capture_id=capture.id, created_utc=utc_now(), payload=result

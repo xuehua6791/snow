@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">价值罗盘</string>
+    <string name="field_listed_name_risk_warning">上市名单存在证券简称风险标记</string>
     <string name="field_adjusted_parent_profit">扣非归母净利润</string>
     <string name="field_adjusted_profit_growth">扣非利润增长率</string>
     <string name="field_annual">年度</string>

@@ -23,6 +23,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 SPECIAL_NAMES = re.compile(r"^(?:\*?ST|S\*?ST)|退市|退整理", re.IGNORECASE)
+ST_NAMES = re.compile(r"^S?\*?ST", re.IGNORECASE)
 
 
 def normalized_members(rows: list[dict]) -> list[dict]:

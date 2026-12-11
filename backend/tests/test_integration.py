@@ -13,7 +13,9 @@ from app.pipelines.ingest import ingest_call, prepare_rows
 from app.providers.akshare import VERSION
 from app.providers.base import Call, FetchError, Response
 from app.repositories.observations import latest_rows
+from app.services.market_board import keep_universe
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import func, inspect, select
 from sqlalchemy.orm import Session
 
@@ -155,6 +157,43 @@ def test_parallel_ingests_preserve_unique_revision(isolated_db):
         runs = list(workers.map(lambda _: ingest(), range(2)))
     assert [run["status"] for run in runs] == ["ok", "ok"]
     assert sorted(run["inserted"] for run in runs) == [0, 1]
+
+
+def test_mobile_directory_and_rating_are_authenticated_and_preserve_missing_inputs(isolated_db, monkeypatch):
+    engine, _, config = isolated_db
+    with Session(engine) as session, session.begin():
+        keep_universe(
+            session,
+            [{"security": IDENTITY, "name": "*ST 测试证券", "name_risk_warning": True}],
+            "fixture:test-universe",
+            STAMP,
+        )
+    attempts = []
+
+    def failed_ingest(_engine, _provider, identity, call, *_args):
+        attempts.append((identity, call.dataset))
+        return {"dataset": call.dataset, "status": "failed", "rows": 0, "retrieved_utc": None}
+
+    monkeypatch.setattr("app.api.mobile.ingest_call", failed_ingest)
+    config = config.model_copy(update={"mobile_token": SecretStr("test-token")})
+    with TestClient(create_app(config, mobile_only=True)) as client:
+        base = "/api/v1/mobile"
+        endpoint = base + "/securities/000001/rate"
+        key = {"Authorization": "Bearer test-token"}
+        assert client.get("/api/v1/health").status_code == 404
+        assert client.post(endpoint).status_code == 401
+        assert client.get(base + "/directory", params={"query": "测试"}).status_code == 401
+        listing = client.get(base + "/directory", params={"query": "测试"}, headers=key).json()["matches"]
+        assert len(listing) == 1 and listing[0]["id"] == IDENTITY and listing[0]["st"]
+        assert client.post(base + "/securities/600251/rate", headers=key).status_code == 404
+        assert attempts == []
+        response = client.post(endpoint, headers=key)
+        assert response.status_code == 200
+        data = response.json()
+        assert data["rating"]["security"] == IDENTITY and data["rating"]["overall"] is None
+        assert {row["status"] for row in data["acquisitions"]} == {"failed"}
+        assert "listed_name_risk_warning" in [risk["code"] for risk in data["rating"]["risks"]]
+        assert len(attempts) == 6
 
 
 def test_rating_batch_resumes_and_keeps_historical_evidence_cutoff(isolated_db):

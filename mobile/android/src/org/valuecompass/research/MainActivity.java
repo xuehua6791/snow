@@ -1,18 +1,21 @@
 package org.valuecompass.research;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -25,17 +28,38 @@ import java.io.InputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 public final class MainActivity extends Activity {
-    private static final int INK = Color.rgb(20, 40, 35);
-    private static final int MUTED = Color.rgb(74, 91, 85);
-    private static final int ACCENT = Color.rgb(17, 92, 75);
-    private static final int PAPER = Color.rgb(244, 247, 243);
+    private static final int INK = 0xff111f30;
+    private static final int MUTED = 0xff516174;
+    private static final int NAVY = 0xff101f32;
+    private static final int ACCENT = 0xff006d64;
+    private static final int PAPER = 0xfff3f6fa;
+    private static final String[] SCOPES = {"上证指数成分", "沪市主板", "深市主板", "科创板", "创业板", "北交所"};
+    private static final int PAGE_SIZE = 40;
 
     private JSONObject endpoints;
     private JSONArray companies;
+    private JSONObject metadata;
+    private JSONObject market;
+    private List<JSONObject> ranked = new ArrayList<>();
+    private final Map<String, JSONObject> directory = new HashMap<>();
+    private final Map<String, JSONObject> marketRows = new HashMap<>();
+    private final Set<String> boardScopes = new HashSet<>();
+    private JSONObject liveResults = new JSONObject();
+    private boolean stOnly;
+    private String searchText = "";
+    private String serverUrl = "";
+    private String serverToken = "";
+    private boolean ratingInProgress;
     private String tradeDate;
     private LinearLayout body;
     private Runnable back;
@@ -44,8 +68,12 @@ public final class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(ACCENT);
-        getWindow().setNavigationBarColor(ACCENT);
+        getWindow().setStatusBarColor(NAVY);
+        getWindow().setNavigationBarColor(NAVY);
+        boardScopes.addAll(getPreferences(MODE_PRIVATE).getStringSet("boardScopes", new HashSet<>()));
+        stOnly = getPreferences(MODE_PRIVATE).getBoolean("stOnly", false);
+        try { liveResults = new JSONObject(getPreferences(MODE_PRIVATE).getString("ratings", "{}")); }
+        catch (org.json.JSONException ignored) { liveResults = new JSONObject(); }
         layout("正在读取离线档案");
         new Thread(this::loadArchive, "valuecompass-archive").start();
     }
@@ -58,17 +86,31 @@ public final class MainActivity extends Activity {
                 buffer.write(bytes, 0, read);
             }
             JSONObject archive = new JSONObject(new String(buffer.toByteArray(), StandardCharsets.UTF_8));
-            if (archive.getInt("schema") != 1) {
+            if (archive.getInt("schema") != 2) {
                 throw new IllegalArgumentException("Unsupported archive");
             }
             JSONObject views = archive.getJSONObject("endpoints");
             JSONArray directory = archive.getJSONArray("directory");
-            String date = archive.getJSONObject("metadata").getString("quote_trade_day");
+            JSONObject info = archive.getJSONObject("metadata");
+            JSONObject board = views.getJSONObject("/market-pe");
+            List<JSONObject> sorted = objects(board.optJSONArray("entries"));
+            sorted.sort(java.util.Comparator
+                .comparingDouble((JSONObject row) -> row.optDouble("score", -1)).reversed()
+                .thenComparing(row -> row.optString("security")));
+            Map<String, JSONObject> byIdentity = new HashMap<>();
+            for (JSONObject item : objects(directory)) byIdentity.put(item.getString("id"), item);
+            Map<String, JSONObject> byScore = new HashMap<>();
+            for (JSONObject item : sorted) byScore.put(item.getString("security"), item);
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 endpoints = views;
                 companies = directory;
-                tradeDate = date;
+                metadata = info;
+                market = board;
+                ranked = sorted;
+                this.directory.putAll(byIdentity);
+                marketRows.putAll(byScore);
+                tradeDate = info.optString("quote_trade_day");
                 showBoard();
             });
         } catch (Exception error) {
@@ -92,14 +134,23 @@ public final class MainActivity extends Activity {
             root.setOnApplyWindowInsetsListener((view, insets) -> {
                 android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars()
                     | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                view.setPadding(bars.left, 0, bars.right, bars.bottom);
+                headerInset(view, bars.top);
                 return WindowInsets.CONSUMED;
             });
         }
         LinearLayout header = column();
         header.setPadding(dp(16), dp(10), dp(16), dp(8));
-        header.setBackgroundColor(ACCENT);
-        header.addView(text("价值罗盘", 21, Color.WHITE, true));
+        header.setBackgroundColor(NAVY);
+        LinearLayout brand = new LinearLayout(this);
+        brand.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView mark = new ImageView(this);
+        mark.setImageResource(R.drawable.compass_mark);
+        LinearLayout.LayoutParams iconSize = new LinearLayout.LayoutParams(dp(32), dp(32));
+        iconSize.setMargins(0, 0, dp(9), 0);
+        brand.addView(mark, iconSize);
+        brand.addView(text("价值罗盘", 21, Color.WHITE, true));
+        header.addView(brand);
         if (endpoints != null) {
             LinearLayout nav = new LinearLayout(this);
             nav.setGravity(Gravity.CENTER_VERTICAL);
@@ -115,32 +166,113 @@ public final class MainActivity extends Activity {
         scroll.addView(body);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
-        if (tradeDate != null) note("离线档案 · 行情日 " + tradeDate);
         if (back != null) action(body, "返回列表", back);
         body.addView(text(title, 25, INK, true));
+    }
+
+    private void headerInset(View root, int top) {
+        View header = ((LinearLayout) root).getChildAt(0);
+        header.setPadding(dp(16), top + dp(10), dp(16), dp(8));
     }
 
     private void showBoard() {
         tab = "board";
         back = null;
-        layout("市场 PE 观察");
-        JSONObject market = endpoints.optJSONObject("/market-pe");
-        if (market == null) {
-            note("档案中没有市场 PE 数据。");
-            return;
-        }
-        note("盘中快照 · 研究排序 · 财报截至 " + value(market, "period"));
-        JSONArray entries = market.optJSONArray("entries");
-        if (entries == null) return;
-        note("可比候选 " + value(market, "ranked") + " 只 · 收录前 " + entries.length() + " 名");
-        for (int i = 0; i < entries.length(); i++) {
-            JSONObject row = entries.optJSONObject(i);
-            if (row != null) {
-                action(body, value(row, "rank") + " · " + value(row, "name") + "  " + value(row, "security")
-                    + "\n" + value(row, "industry") + " · PE " + amount(row, "pe_ttm", "multiple"),
-                    () -> showMarketDetail(row, market));
+        layout("价值榜");
+        note("行情日 " + tradeDate + " · " + ("close".equals(market.optString("mode")) ? "收盘" : "盘中") + "研究快照");
+        note("研究分 0–100 · " + ranked.size() + " 只有可比研究分");
+        String scope = boardScopes.isEmpty() ? "全市场" : android.text.TextUtils.join("、", boardScopes);
+        action(body, "筛选 · " + scope + (stOnly ? " · 仅 ST" : ""), this::filters);
+        List<JSONObject> matches = new ArrayList<>();
+        if (stOnly) {
+            for (JSONObject company : objects(companies)) {
+                if (company.optBoolean("st") && inScope(company)) matches.add(company);
             }
+            note("ST 风险观察 · " + matches.size() + " 只 · 未纳入价值榜评分");
+            listPage(matches, (row, position) -> rowCard(body, value(row, "name"),
+                value(row, "id") + " · " + marketName(row), "未评分", () -> showCompany(row)), 0, body);
+        } else {
+            for (JSONObject row : ranked) {
+                JSONObject company = directory.get(row.optString("security"));
+                if (inScope(company)) matches.add(row);
+            }
+            note("符合条件 " + matches.size() + " 只");
+            if (matches.isEmpty() && !boardScopes.isEmpty()) {
+                for (JSONObject company : objects(companies)) {
+                    if (inScope(company) && !company.optBoolean("st")) matches.add(company);
+                }
+                note("此范围暂无可比研究分 · 可查看 " + matches.size() + " 只未评分证券");
+                listPage(matches, (company, position) -> rowCard(body, value(company, "name"),
+                    value(company, "id") + " · " + marketName(company), "未评分",
+                    () -> showCompany(company)), 0, body);
+                return;
+            }
+            listPage(matches, (row, position) -> rowCard(body, position + "  " + value(row, "name"),
+                value(row, "security") + " · " + value(row, "industry"), value(row, "score") + " 分",
+                () -> showMarketDetail(row, market)), 0, body);
         }
+    }
+
+    private boolean inScope(JSONObject company) {
+        if (boardScopes.isEmpty()) return true;
+        if (company == null) return false;
+        return boardScopes.contains(marketName(company))
+            || (boardScopes.contains(SCOPES[0]) && company.optBoolean("sse_composite"));
+    }
+
+    private String marketName(JSONObject company) {
+        String id = value(company, "id");
+        if (id.startsWith("BJ.")) return SCOPES[5];
+        if (id.startsWith("SH.688") || id.startsWith("SH.689")) return SCOPES[3];
+        if (id.startsWith("SZ.30")) return SCOPES[4];
+        if (id.startsWith("SH.")) return SCOPES[1];
+        return SCOPES[2];
+    }
+
+    private void filters() {
+        JSONObject index = metadata.optJSONObject("sse_composite");
+        boolean verified = index != null && "verified".equals(index.optString("status"));
+        List<String> options = new ArrayList<>();
+        for (int i = verified ? 0 : 1; i < SCOPES.length; i++) options.add(SCOPES[i]);
+        final String st = "仅看 ST";
+        options.add(st);
+        String[] choices = options.toArray(new String[0]);
+        boolean[] selected = new boolean[choices.length];
+        for (int i = 0; i < choices.length; i++) {
+            selected[i] = st.equals(choices[i]) ? stOnly : boardScopes.contains(choices[i]);
+        }
+        new AlertDialog.Builder(this).setTitle(verified ? "筛选范围" : "筛选范围 · 上证成分暂缺")
+            .setMultiChoiceItems(choices, selected, (dialog, position, enabled) -> selected[position] = enabled)
+            .setNegativeButton("取消", null)
+            .setNeutralButton("重置", (dialog, which) -> applyFilters(new HashSet<>(), false))
+            .setPositiveButton("应用", (dialog, which) -> {
+                Set<String> scopes = new HashSet<>();
+                for (int i = 0; i < choices.length - 1; i++) if (selected[i]) scopes.add(choices[i]);
+                applyFilters(scopes, selected[choices.length - 1]);
+            }).show();
+    }
+
+    private void applyFilters(Set<String> scopes, boolean st) {
+        boardScopes.clear();
+        boardScopes.addAll(scopes);
+        stOnly = st;
+        getPreferences(MODE_PRIVATE).edit().putStringSet("boardScopes", scopes).putBoolean("stOnly", st).apply();
+        showBoard();
+    }
+
+    private interface ListRow { void add(JSONObject row, int position); }
+
+    private void listPage(List<JSONObject> rows, ListRow renderer, int start, LinearLayout target) {
+        int end = Math.min(start + PAGE_SIZE, rows.size());
+        for (int i = start; i < end; i++) renderer.add(rows.get(i), i + 1);
+        if (end < rows.size()) {
+            Button[] more = new Button[1];
+            more[0] = action(target, "显示更多 · 剩余 " + (rows.size() - end) + " 只", () -> {
+                target.removeView(more[0]);
+                listPage(rows, renderer, end, target);
+            });
+        }
+        if (rows.isEmpty()) target.addView(text("这个筛选范围暂无记录。", 15, MUTED, false));
     }
 
     private void showMarketDetail(JSONObject row, JSONObject market) {
@@ -148,42 +280,46 @@ public final class MainActivity extends Activity {
         layout(value(row, "name") + " · 市场观察");
         note(value(row, "security") + " · " + value(row, "industry"));
         line("可比候选排名", value(row, "rank"));
-        line("PE（TTM）", amount(row, "pe_ttm", "multiple"));
+        line("研究分", value(row, "score") + " 分");
+        line("财务质量分位", value(row, "peer_percentile"));
+        line("估值分位", value(row, "low_pe_percentile"));
         line("总市值", amount(row, "market_cap_cny", "CNY"));
         line("归母净利 TTM", amount(row, "net_income_ttm_cny", "CNY"));
         line("同业估值样本", value(row, "valuation_peers"));
-        line("研究分", value(row, "score"));
         line("行情时间", value(row, "quote_timestamp_shanghai"));
         note("行情来源：腾讯证券。归母净利 TTM 使用下列三个报告期计算。");
         for (JSONObject earning : objects(market.optJSONArray("earnings"))) {
             note(value(earning, "period") + " · " + value(earning, "source"));
         }
-        for (JSONObject company : objects(companies)) {
-            if (value(company, "id").equals(value(row, "security"))) {
-                action(body, "查看公司资料与财报", () -> showCompany(company));
-                break;
-            }
-        }
+        JSONObject company = directory.get(value(row, "security"));
+        if (company != null) action(body, "打开公司数据", () -> showCompany(company));
     }
 
     private void showCompanies() {
         tab = "companies";
         back = null;
         layout("公司数据");
+        note(companies.length() + " 只沪深京 A 股 · 名单日 " + metadata.optString("universe_observed_utc").split("T")[0]);
         EditText query = new EditText(this);
         query.setSingleLine(true);
         query.setHint("输入证券代码或公司名称");
         query.setTextSize(16);
+        query.setText(searchText);
         body.addView(query);
+        action(body, serverUrl.isEmpty() ? "连接研究服务" : "研究服务已配对", this::connectionSettings);
         LinearLayout results = column();
+        if (!serverUrl.isEmpty()) {
+            action(body, "查询服务端最新名单", () -> searchLive(query, results));
+        }
         body.addView(results);
         body.setFocusableInTouchMode(true);
         body.requestFocus();
-        listCompanies(results, "", false);
+        listCompanies(results, searchText.trim().toUpperCase(Locale.ROOT), false);
         query.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
             public void onTextChanged(CharSequence text, int start, int before, int count) {
-                listCompanies(results, text.toString().trim().toUpperCase(Locale.ROOT), false);
+                searchText = text.toString();
+                listCompanies(results, searchText.trim().toUpperCase(Locale.ROOT), false);
             }
             public void afterTextChanged(Editable text) {}
         });
@@ -198,17 +334,173 @@ public final class MainActivity extends Activity {
 
     private void listCompanies(LinearLayout target, String query, boolean ratings) {
         if (!ratings) target.removeAllViews();
+        List<JSONObject> matches = new ArrayList<>();
         for (JSONObject company : objects(companies)) {
             String name = value(company, "name");
             String id = value(company, "id");
-            if (ratings && company.isNull("rating_id")) continue;
+            if ((ratings || query.isEmpty()) && company.isNull("rating_id") && !liveResults.has(id)) continue;
             if (!(name.contains(query) || id.contains(query))) continue;
-            action(target, name + " · " + id,
-                ratings ? () -> showRating(company, this::showRatings) : () -> showCompany(company));
+            matches.add(company);
         }
-        if (target.getChildCount() == 0) {
-            target.addView(text("离线档案中没有匹配的公司。", 15, MUTED, false));
+        if (ratings) {
+            for (Iterator<String> ids = liveResults.keys(); ids.hasNext();) {
+                String id = ids.next();
+                JSONObject stored = liveResults.optJSONObject(id);
+                JSONObject company = stored == null ? null : stored.optJSONObject("company");
+                if (!directory.containsKey(id) && company != null) matches.add(company);
+            }
         }
+        if (!query.isEmpty()) {
+            matches.sort(java.util.Comparator
+                .comparing((JSONObject row) -> !query.equals(row.optString("code")) && !query.equals(row.optString("id")))
+                .thenComparing(row -> row.optString("id")));
+        }
+        if (matches.isEmpty()) {
+            target.addView(text("证券档案中没有匹配的公司。", 15, MUTED, false));
+            return;
+        }
+        listPage(matches, (company, position) -> rowCard(target, value(company, "name"),
+            value(company, "id") + " · " + marketName(company),
+            company.optBoolean("st") ? "ST" : "", ratings ? () -> showRating(company, this::showRatings)
+                : () -> showCompany(company)), 0, target);
+    }
+
+    private void searchLive(EditText query, LinearLayout results) {
+        String keyword = query.getText().toString().trim();
+        if (keyword.isEmpty() || keyword.length() > 60) {
+            query.setError("请输入证券代码或公司名称");
+            return;
+        }
+        String origin = serverUrl;
+        String token = serverToken;
+        LinearLayout requestView = body;
+        results.removeAllViews();
+        results.addView(text("正在查询研究服务…", 15, MUTED, false));
+        new Thread(() -> {
+            try {
+                JSONObject response = MobileResearch.directory(origin, token, keyword);
+                runOnUiThread(() -> {
+                    if (isDestroyed() || body != requestView || !keyword.equals(query.getText().toString().trim())) return;
+                    results.removeAllViews();
+                    results.addView(text("名单日期 " + response.optString("observed_utc").split("T")[0], 14, MUTED, false));
+                    listPage(objects(response.optJSONArray("matches")), (company, position) ->
+                        rowCard(results, value(company, "name"), value(company, "id") + " · " + marketName(company),
+                            company.optBoolean("st") ? "ST" : "", () -> showCompany(company)), 0, results);
+                });
+            } catch (Exception problem) {
+                runOnUiThread(() -> {
+                    if (isDestroyed() || body != requestView || !keyword.equals(query.getText().toString().trim())) return;
+                    listCompanies(results, keyword.toUpperCase(Locale.ROOT), false);
+                    results.addView(text(problem instanceof MobileResearch.Failure ? problem.getMessage()
+                        : "无法查询最新名单，已显示本机档案。", 14, MUTED, false));
+                });
+            }
+        }, "valuecompass-directory").start();
+    }
+
+    private void connectionSettings() {
+        LinearLayout form = column();
+        form.setPadding(dp(24), dp(4), dp(24), dp(6));
+        form.addView(text("输入你自己的 HTTPS 研究服务地址及配对密钥。", 15, MUTED, false));
+        EditText address = new EditText(this);
+        address.setSingleLine(true);
+        address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        address.setHint("https://research.example.com");
+        address.setText(serverUrl);
+        form.addView(address);
+        EditText token = new EditText(this);
+        token.setSingleLine(true);
+        token.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        token.setHint("配对密钥");
+        token.setText(serverToken);
+        form.addView(token);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("研究服务")
+            .setView(form).setNegativeButton("取消", null).setPositiveButton("配对", null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+            String secret = token.getText().toString().trim();
+            try {
+                if (secret.isEmpty() || secret.length() > 512 || !secret.matches("[!-~]+")) {
+                    token.setError("请输入有效的配对密钥");
+                    return;
+                }
+                serverUrl = MobileResearch.origin(address.getText().toString());
+                serverToken = secret;
+                dialog.dismiss();
+                if (back != null) back.run();
+                else showCompanies();
+            } catch (IllegalArgumentException problem) {
+                address.setError("请输入 HTTPS 服务地址，不含路径");
+            }
+        }));
+        dialog.show();
+    }
+
+    private void activeRating(JSONObject company) {
+        String identity = value(company, "id");
+        if (serverUrl.isEmpty()) {
+            JSONObject row = marketRows.get(identity);
+            if (row != null) {
+                showQuickRating(company, row);
+            } else {
+                back = () -> showCompany(company);
+                layout(value(company, "name") + " · 主动评测");
+                note(company.optBoolean("st") ? "ST 证券未纳入价值榜评分。" : "快照缺少当前证券的可比输入，暂无法初评。");
+                action(body, "连接研究服务获取财报", this::connectionSettings);
+            }
+            return;
+        }
+        if (ratingInProgress) {
+            android.widget.Toast.makeText(this, "已有个股评测正在运行", android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ratingInProgress = true;
+        final String origin = serverUrl;
+        final String token = serverToken;
+        back = () -> showCompany(company);
+        layout(value(company, "name") + " · 主动评测");
+        note("正在获取资料、财报和行情，通常需要几十秒。");
+        LinearLayout requestView = body;
+        new Thread(() -> {
+            try {
+                JSONObject result = MobileResearch.rate(origin, token, identity);
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    ratingInProgress = false;
+                    try {
+                        if (liveResults.length() >= 50 && !liveResults.has(identity)) {
+                            liveResults.remove(liveResults.keys().next());
+                        }
+                        result.put("company", company);
+                        liveResults.put(identity, result);
+                        getPreferences(MODE_PRIVATE).edit().putString("ratings", liveResults.toString()).apply();
+                    } catch (org.json.JSONException impossible) {
+                        throw new IllegalStateException(impossible);
+                    }
+                    if (body == requestView) showRating(company, () -> showCompany(company));
+                });
+            } catch (Exception failure) {
+                runOnUiThread(() -> {
+                    ratingInProgress = false;
+                    if (isDestroyed() || isFinishing() || body != requestView) return;
+                    note(failure instanceof MobileResearch.Failure ? failure.getMessage() : "无法连接研究服务，请检查网络和服务地址。");
+                    action(body, "重新评测", () -> activeRating(company));
+                });
+            }
+        }, "valuecompass-live-rating").start();
+    }
+
+    private void showQuickRating(JSONObject company, JSONObject row) {
+        back = () -> showCompany(company);
+        layout(value(company, "name") + " · 快照初评");
+        note("行情日 " + tradeDate + " · 同行业比较");
+        line("快照研究分", value(row, "score") + " 分");
+        line("财务质量分位 · 权重 60%", value(row, "peer_percentile"));
+        line("估值分位 · 权重 40%", value(row, "low_pe_percentile"));
+        line("行情时间", value(row, "quote_timestamp_shanghai"));
+        note("财务质量依据行业内 ROE 和净利率，估值依据行业内低 PE 分位。");
+        note("研究简评：结合最新财报、经营现金流和风险做进一步核查。");
+        action(body, "查看研究依据", () -> showMarketDetail(row, market));
+        action(body, "连接研究服务获取详细评测", this::connectionSettings);
     }
 
     private void showCompany(JSONObject company) {
@@ -218,7 +510,7 @@ public final class MainActivity extends Activity {
         String path = "/securities/" + id;
         JSONObject details = endpoints.optJSONObject(path);
         layout(value(company, "name"));
-        note(id);
+        note(id + " · " + marketName(company) + (company.optBoolean("st") ? " · ST 风险警示" : ""));
         JSONObject profile = details == null ? null : details.optJSONObject("profile");
         if (profile != null) {
             JSONObject values = profile.optJSONObject("values");
@@ -227,7 +519,8 @@ public final class MainActivity extends Activity {
             line("主营业务", value(values, "principal_business"));
             note("资料来源：" + value(profile, "source") + " · 入库时间 " + value(profile, "retrieved_utc"));
         }
-        if (!company.isNull("rating_id")) {
+        action(body, "主动评测", () -> activeRating(company));
+        if (!company.isNull("rating_id") || liveResults.has(id)) {
             action(body, "查看已存评测", () -> showRating(company, () -> showCompany(company)));
         }
         JSONObject quality = endpoints.optJSONObject(path + "/quality");
@@ -236,9 +529,12 @@ public final class MainActivity extends Activity {
             line("已收录", labels(quality.optJSONArray("datasets_present")));
             line("缺失", labels(quality.optJSONArray("datasets_missing")));
         }
-        section("财报与指标");
         JSONObject metrics = endpoints.optJSONObject(path + "/metrics");
-        if (metrics == null) return;
+        if (metrics == null) {
+            note("这只股票未内置完整财报。连接研究服务可获取详细评测。");
+            return;
+        }
+        section("财报与指标");
         JSONArray periods = metrics.optJSONArray("available_periods");
         if (periods == null) return;
         for (int i = 0; i < periods.length(); i++) {
@@ -286,7 +582,8 @@ public final class MainActivity extends Activity {
         back = previous;
         layout(value(company, "name") + " · 评测详情");
         String path = "/ratings/" + value(company, "rating_id");
-        JSONObject rating = endpoints.optJSONObject(path);
+        JSONObject live = liveResults.optJSONObject(value(company, "id"));
+        JSONObject rating = live == null ? endpoints.optJSONObject(path) : live.optJSONObject("rating");
         if (rating == null) return;
         note("评测日期 " + value(rating, "as_of") + " · 规则 " + value(rating, "rules_version"));
         line("综合分", value(rating, "overall"));
@@ -294,11 +591,18 @@ public final class MainActivity extends Activity {
         JSONObject groups = rating.optJSONObject("groups");
         line("企业质量", score(groups, "quality"));
         line("股票估值", score(groups, "valuation"));
-        JSONObject summary = endpoints.optJSONObject(path + "/explanation");
+        JSONObject summary = live == null ? endpoints.optJSONObject(path + "/explanation") : live.optJSONObject("explanation");
         section("研究简评");
         if (summary != null) note(label(value(summary, "assessment")));
         for (JSONObject risk : objects(rating.optJSONArray("risks"))) {
             note("风险提示：" + label(value(risk, "code")));
+        }
+        if (live != null) {
+            section("数据获取");
+            for (JSONObject acquisition : objects(live.optJSONArray("acquisitions"))) {
+                line(label(value(acquisition, "dataset")), label(value(acquisition, "status"))
+                    + " · " + value(acquisition, "rows") + " 条");
+            }
         }
         section("分项依据");
         for (JSONObject factor : objects(rating.optJSONArray("factors"))) {
@@ -400,13 +704,46 @@ public final class MainActivity extends Activity {
         return button;
     }
 
-    private void action(LinearLayout target, String title, Runnable click) {
-        Button button = new Button(this, null, android.R.attr.borderlessButtonStyle);
+    private GradientDrawable card() {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(Color.WHITE);
-        shape.setCornerRadius(dp(9));
-        shape.setStroke(dp(1), Color.rgb(218, 229, 222));
-        button.setBackground(shape);
+        shape.setCornerRadius(dp(12));
+        shape.setStroke(dp(1), 0xffdde5ec);
+        return shape;
+    }
+
+    private LinearLayout.LayoutParams rowSpacing() {
+        LinearLayout.LayoutParams spacing = new LinearLayout.LayoutParams(-1, -2);
+        spacing.setMargins(0, dp(5), 0, dp(4));
+        return spacing;
+    }
+
+    private void rowCard(LinearLayout target, String title, String info, String badge, Runnable click) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(8), dp(14), dp(8));
+        row.setMinimumHeight(dp(62));
+        row.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x22006d64), card(), null));
+        LinearLayout labels = column();
+        labels.addView(text(title, 16, INK, true));
+        labels.addView(text(info, 13, MUTED, false));
+        row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+        if (!badge.isEmpty()) {
+            TextView score = text(badge, 16, ACCENT, true);
+            score.setPadding(dp(8), dp(3), 0, dp(3));
+            row.addView(score);
+        }
+        row.setContentDescription(title + " · " + info + (badge.isEmpty() ? "" : " · " + badge));
+        row.setOnClickListener(view -> click.run());
+        row.setFocusable(true);
+        target.addView(row, rowSpacing());
+    }
+
+    private Button action(LinearLayout target, String title, Runnable click) {
+        Button button = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x22006d64), card(), null));
         button.setText(title);
         button.setTextSize(16);
         button.setTextColor(ACCENT);
@@ -415,9 +752,8 @@ public final class MainActivity extends Activity {
         button.setPadding(dp(13), dp(10), dp(10), dp(10));
         button.setMinimumHeight(dp(48));
         button.setOnClickListener(view -> click.run());
-        LinearLayout.LayoutParams spacing = new LinearLayout.LayoutParams(-1, -2);
-        spacing.setMargins(0, dp(5), 0, dp(4));
-        target.addView(button, spacing);
+        target.addView(button, rowSpacing());
+        return button;
     }
 
     private int dp(int value) {

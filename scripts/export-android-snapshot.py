@@ -3,7 +3,7 @@
 import argparse
 import json
 import sys
-from datetime import timezone
+from datetime import date, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,13 +12,51 @@ sys.path.insert(0, str(ROOT / "backend"))
 from app.core.config import settings  # noqa: E402
 from app.core.normalize import security_id, utc_now  # noqa: E402
 from app.main import create_app  # noqa: E402
-from app.models import RatingRecord  # noqa: E402
+from app.models import MarketPEBoard, QuoteCapture, RatingRecord  # noqa: E402
+from app.providers.akshare import AKShareProvider  # noqa: E402
+from app.providers.base import Call, FetchError  # noqa: E402
+from app.services.breadth import pe_board_payload  # noqa: E402
 from app.services.explanations import template  # noqa: E402
+from app.services.market_board import ST_NAMES, universe_at  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 PUBLIC_SYMBOLS = ("000786", "600206", "603960", "600103", "600519", "000333", "600036", "600887")
+
+
+def shanghai_index(enabled: bool) -> tuple[set[str], dict]:
+    if not enabled:
+        return set(), {"status": "not_requested"}
+    provider = AKShareProvider(settings().model_copy(update={"http_timeout": 8}))
+    call = Call("index_members", "中证指数", "index_stock_cons_csindex", {"symbol": "000001"})
+    try:
+        result = provider.fetch(call)
+        rows = [
+            row
+            for row in result.rows
+            if row.get("指数代码") == "000001"
+            and row.get("指数名称") in {"上证指数", "上证综指", "上证综合指数"}
+            and row.get("日期")
+        ]
+        if not rows:
+            return set(), {"status": "unavailable"}
+        stamp = max(row["日期"] for row in rows)
+        members = {
+            security_id(str(row["成分券代码"]))
+            for row in rows
+            if row["日期"] == stamp and str(row["成分券代码"]).startswith("6")
+        }
+    except (FetchError, ValueError, TypeError, KeyError) as exc:
+        print(f"上证指数成分读取失败：{exc}", file=sys.stderr)
+        return set(), {"status": "unavailable"}
+    if not members:
+        return set(), {"status": "unavailable"}
+    return members, {
+        "status": "verified",
+        "as_of": stamp,
+        "source": f"akshare:{call.function}@{result.version}",
+    }
 
 
 def load(client: TestClient, path: str, params: dict | None = None):
@@ -27,16 +65,23 @@ def load(client: TestClient, path: str, params: dict | None = None):
     return result.json()
 
 
-def archive(symbols: list[str]) -> dict:
+def archive(symbols: list[str], *, refresh_index: bool = False) -> dict:
     directory = []
     endpoints = {}
     config = settings().model_copy(update={"run_daily_worker": False})
     application = create_app(config)
+    index_members, index_status = shanghai_index(refresh_index)
     with TestClient(application) as client, Session(application.state.engine) as session:
         board = load(client, "/value-board")
         market_pe = load(client, "/market-pe", {"limit": 100})
         if not market_pe or not market_pe.get("entries"):
             raise ValueError("当前源数据库没有已验证的市场 PE 快照")
+        recorded = session.get(MarketPEBoard, market_pe["id"])
+        capture = session.get(QuoteCapture, recorded.capture_id)
+        complete = pe_board_payload(session, date.fromisoformat(market_pe["period"]), capture)
+        if complete["entries"][:100] != market_pe["entries"] or complete["ranked"] != market_pe["ranked"]:
+            raise ValueError("基础行情档案无法复现已保存的候选排序")
+        market_pe["entries"] = complete["entries"]
         endpoints["/value-board"] = board
         endpoints["/market-pe"] = market_pe
         endpoints["/market-screen"] = load(client, "/market-screen", {"limit": 50})
@@ -97,14 +142,36 @@ def archive(symbols: list[str]) -> dict:
                         include_rating(stored)
                         retained.append(result)
                 data["entries"] = retained
+        known = {row["id"]: row for row in directory}
+        universe = universe_at(session)
+        if universe is None:
+            raise ValueError("当前源数据库没有可核验的证券名单")
+        catalog = []
+        for row in universe.members:
+            identity = row["security"]
+            exchange, code = identity.split(".")
+            catalog.append(
+                {
+                    **known.get(identity, {}),
+                    "id": identity,
+                    "code": code,
+                    "exchange": exchange,
+                    "name": row["name"],
+                    "st": bool(ST_NAMES.match(row["name"].strip())),
+                    "sse_composite": identity in index_members,
+                }
+            )
     return {
-        "schema": 1,
+        "schema": 2,
         "metadata": {
             "exported_utc": utc_now().replace(tzinfo=timezone.utc).isoformat(),
             "quote_trade_day": market_pe["trade_day"],
-            "companies": len(directory),
+            "companies": len(catalog),
+            "company_archives": len(directory),
+            "universe_observed_utc": universe.observed_utc.isoformat(),
+            "sse_composite": index_status,
         },
-        "directory": directory,
+        "directory": catalog,
         "endpoints": endpoints,
     }
 
@@ -113,6 +180,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--symbols", nargs="+", default=PUBLIC_SYMBOLS)
+    parser.add_argument("--refresh-index", action="store_true")
     args = parser.parse_args()
     if not 1 <= len(args.symbols) <= 20 or len({security_id(item) for item in args.symbols}) != len(
         args.symbols
@@ -121,7 +189,7 @@ def main() -> None:
     output = args.output.resolve()
     if output.is_relative_to(ROOT / "frontend" / "public"):
         parser.error("请将包含真实数据的安装包快照保存在 Git 工作树的构建目录之外")
-    payload = archive(args.symbols)
+    payload = archive(args.symbols, refresh_index=args.refresh_index)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(json.dumps(payload["metadata"], ensure_ascii=False))

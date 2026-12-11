@@ -2,9 +2,11 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
+from threading import Lock
 
 from app.api.backtest import router as backtest_router
 from app.api.market_board import router as board_router
+from app.api.mobile import router as mobile_router
 from app.api.ratings import router as ratings_router
 from app.api.routes import router
 from app.api.watchlists import router as watchlists_router
@@ -21,10 +23,12 @@ from starlette.staticfiles import StaticFiles
 logger = logging.getLogger("valuecompass")
 
 
-def create_app(config: Settings | None = None) -> FastAPI:
+def create_app(config: Settings | None = None, *, mobile_only: bool = False) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         active = config or settings()
+        application.state.config = active
+        application.state.mobile_rating_lock = Lock()
         application.state.engine = make_engine(active)
         worker = DailyWorker(active)
         application.state.daily_worker = worker
@@ -39,12 +43,19 @@ def create_app(config: Settings | None = None) -> FastAPI:
                 await worker.stop()
             application.state.engine.dispose()
 
-    app = FastAPI(title="ValueCompass API", version=PRODUCT_VERSION, lifespan=lifespan)
-    app.include_router(router)
-    app.include_router(ratings_router)
-    app.include_router(watchlists_router)
-    app.include_router(board_router)
-    app.include_router(backtest_router)
+    app = FastAPI(
+        title="ValueCompass API",
+        version=PRODUCT_VERSION,
+        lifespan=lifespan,
+        **({"docs_url": None, "redoc_url": None, "openapi_url": None} if mobile_only else {}),
+    )
+    app.include_router(mobile_router)
+    if not mobile_only:
+        app.include_router(router)
+        app.include_router(ratings_router)
+        app.include_router(watchlists_router)
+        app.include_router(board_router)
+        app.include_router(backtest_router)
 
     @app.exception_handler(HTTPException)
     async def http_error(_: Request, exc: HTTPException):
@@ -69,7 +80,7 @@ def create_app(config: Settings | None = None) -> FastAPI:
         )
 
     frontend = ROOT / "frontend" / "dist"
-    if (frontend / "index.html").is_file():
+    if not mobile_only and (frontend / "index.html").is_file():
         app.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")
     return app
 

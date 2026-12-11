@@ -21,16 +21,15 @@ trap 'rm -rf -- "$workspace"' EXIT
 
 test -s "$archive"
 test -s "$platform"
-mkdir -p "$workspace/assets" "$workspace/res/drawable" "$workspace/classes" "$workspace/dex"
+mkdir -p "$workspace/assets" "$workspace/classes" "$workspace/dex" "$workspace/generated"
 cp "$archive" "$workspace/assets/snapshot.json"
-cp "$root/frontend/public/icon-192.png" "$workspace/res/drawable/launcher.png"
-cp -R "$root/mobile/android/res/values" "$workspace/res/"
-"$sdk_tools/aapt2" compile --dir "$workspace/res" -o "$workspace/resources.zip"
+"$sdk_tools/aapt2" compile --dir "$root/mobile/android/res" -o "$workspace/resources.zip"
 "$sdk_tools/aapt2" link --manifest "$root/mobile/android/AndroidManifest.xml" -I "$platform" \
-  -A "$workspace/assets" -o "$workspace/code-free.apk" "$workspace/resources.zip"
+  --java "$workspace/generated" -A "$workspace/assets" -o "$workspace/code-free.apk" "$workspace/resources.zip"
 
 "$JAVA_HOME/bin/javac" --release 8 -cp "$platform" -d "$workspace/classes" \
-  "$root/mobile/android/src/org/valuecompass/research/MainActivity.java"
+  "$root/mobile/android/src/org/valuecompass/research/"*.java \
+  "$workspace/generated/org/valuecompass/research/R.java"
 "$JAVA_HOME/bin/jar" cf "$workspace/classes.jar" -C "$workspace/classes" .
 "$sdk_tools/d8" --lib "$platform" --min-api 26 --output "$workspace/dex" "$workspace/classes.jar"
 python3 - "$workspace" <<'PY'

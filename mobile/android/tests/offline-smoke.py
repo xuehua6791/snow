@@ -25,8 +25,8 @@ def current_nodes():
 def find(*fragments: str, kind: str | None = None, swipes: int = 0):
     for attempt in range(max(swipes + 1, 4)):
         for node in current_nodes():
-            label = node.get("text", "")
-            if all(fragment in label for fragment in fragments) and (not kind or node.get("class") == kind):
+            label = node.get("text") or node.get("content-desc", "")
+            if all(fragment in label for fragment in fragments) and (not kind or kind == node.get("class")):
                 return node
         if attempt < swipes:
             adb("shell", "input", "swipe", "190", "630", "190", "285", "380")
@@ -43,26 +43,50 @@ def main():
     assert adb("shell", "settings", "get", "global", "airplane_mode_on").strip() == "1"
     adb("shell", "am", "force-stop", APP)
     print(adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity").strip(), flush=True)
-    find("市场 PE 观察")
-    find("离线档案", "2026-12-11")
-    find("可比候选 2316 只", "收录前 100 名")
-    tap(find("1 ·", kind="android.widget.Button"))
+    find("2316 只有可比研究分")
+    find("行情日", "2026-12-11")
+    first = find("1  新疆冠农", "100.0 分")
+    assert "PE" not in first["content-desc"]
+    tap(first)
     find("归母净利 TTM")
+
+    tap(find("价值榜", kind="android.widget.Button"))
+    tap(find("筛选 ·"))
+    tap(find("科创板"))
+    tap(find("应用"))
+    find("SH.688", "分")
+
+    tap(find("筛选 ·"))
+    tap(find("科创板"))
+    tap(find("北交所"))
+    tap(find("应用"))
+    find("暂无可比研究分")
+    find("BJ.920", "未评分")
+
+    tap(find("筛选 ·"))
+    tap(find("北交所"))
+    tap(find("仅看 ST"))
+    tap(find("应用"))
+    find("ST 风险观察")
+    find("ST", "未评分")
+
     tap(find("公司数据", kind="android.widget.Button"))
+    find("5582 只")
     tap(find(kind="android.widget.EditText"))
-    adb("shell", "input", "text", "000786")
-    tap(find("北新建材", "000786", kind="android.widget.Button"))
-    find("北新建材")
-    find("数据覆盖", swipes=2)
-    tap(find("2025-12-31", "财报与指标", kind="android.widget.Button", swipes=6))
-    find("主要财务指标")
-    find("利润表", swipes=11)
-    # Header navigation remains available while the content scrolls.
+    adb("shell", "input", "text", "600251")
+    tap(find("新疆冠农", "600251"))
+    tap(find("主动评测"))
+    find("快照初评")
+    find("快照研究分", "100.0")
+
     tap(find("已存评测", kind="android.widget.Button"))
-    tap(find("北新建材", "000786", kind="android.widget.Button"))
+    tap(find("北新建材", "000786"))
     find("北新建材", "评测详情")
     find("研究简评", swipes=2)
-    print("PASS Android offline launch, market evidence, search, financial report and saved rating")
+    print(
+        "PASS offline install, scores, sector and ST filters, all-market lookup, "
+        "quick research and saved rating"
+    )
     screenshot = os.environ.get("VC_ANDROID_SCREENSHOT")
     if screenshot:
         image = subprocess.check_output([ADB, "exec-out", "screencap", "-p"], timeout=35)
