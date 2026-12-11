@@ -17,7 +17,7 @@ def main():
     tap(find("读取并预览", kind="android.widget.Button", swipes=2))
     find("识别 2 只")
     tap(find("分组名称"))
-    adb("shell", "input", "text", f"QA-803-{int(time())}")
+    adb("shell", "input", "text", f"QA-{int(time())}")
     tap(find("保存到本机", kind="android.widget.Button", swipes=2))
     tap(find("使用快照批量初评", kind="android.widget.Button", swipes=2))
     find("共 2 只", "2 只有研究分")
@@ -25,7 +25,7 @@ def main():
     find("万达轴承", "61.7 分")
     tap(card)
     find("北新建材", "快照初评")
-    print("PASS Android 803 group paste, deduplication, local save, batch scores and detail")
+    print("PASS Android group paste, deduplication, local save, batch scores and detail")
 
 
 if __name__ == "__main__":

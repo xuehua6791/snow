@@ -57,7 +57,7 @@ final class GroupsScreen {
         source.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         source.setMinLines(3);
         source.setMaxLines(7);
-        page.addView(source);
+        host.addInput(page, source);
         host.action(page, "读取并预览", () -> {
             if (busy) return;
             busy = true;
@@ -89,7 +89,7 @@ final class GroupsScreen {
         name.setSingleLine(true);
         name.setHint("分组名称");
         name.setText(imported.optString("name"));
-        page.addView(name);
+        host.addInput(page, name);
         host.action(page, "保存到本机", () -> {
             String label = name.getText().toString().trim();
             if (label.isEmpty() || label.length() > 80) {
@@ -122,7 +122,7 @@ final class GroupsScreen {
         count.setHint("从分组前多少只开始评测");
         count.setInputType(InputType.TYPE_CLASS_NUMBER);
         count.setText(String.valueOf(symbols.length()));
-        page.addView(count);
+        host.addInput(page, count);
         host.action(page, "使用快照批量初评", () -> {
             JSONArray picked = first(symbols, count);
             if (picked != null) quick(group, picked);

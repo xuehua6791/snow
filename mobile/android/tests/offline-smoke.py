@@ -47,8 +47,8 @@ def main():
     if filter_control["text"] != "筛选 · 全市场":
         tap(filter_control)
         tap(find("重置", kind="android.widget.Button"))
-    find("2537 只有可比研究分")
-    find("行情日", "2026-12-11")
+    find("2,537")
+    find("2026-12-11", "收盘后")
     first = find("1  新疆冠农", "100.0 分")
     assert "PE" not in first["content-desc"]
     tap(first)
@@ -86,6 +86,8 @@ def main():
     tap(find("已存评测", kind="android.widget.Button"))
     tap(find("北新建材", "000786"))
     find("北新建材", "评测详情")
+    find("综合评分", swipes=1)
+    find("风险提示", swipes=2)
     find("研究简评", swipes=2)
     print(
         "PASS offline install, scores, sector and ST filters, all-market lookup, "

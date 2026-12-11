@@ -15,3 +15,4 @@
 - 复用 `frontend/src/ui/` 与 `frontend/src/styles/tokens.css`。新增状态、控件或图表同时检查深浅主题、键盘和 360/375/390/430 px 的手机宽度。
 - 使用现有评分和财务证据。显示缺失、时间、来源和风险文字。金融格式调整不改变公式、权重、口径或风险否决。
 - 第三方规范与依赖的版本和许可登记在 [第三方参考](docs/design/THIRD_PARTY_REFERENCES.md)。
+- Android 原生源码位于 `mobile/android/`。用户要求手机安装版界面变更时，验证原生渲染并构建有新版本号的签名 APK。Web/PWA 构建独立交付。

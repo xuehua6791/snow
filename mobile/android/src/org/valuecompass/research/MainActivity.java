@@ -2,6 +2,7 @@ package org.valuecompass.research;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -38,11 +39,9 @@ import java.util.Map;
 import java.util.Set;
 
 public final class MainActivity extends Activity {
-    private static final int INK = 0xff111f30;
-    private static final int MUTED = 0xff516174;
-    private static final int NAVY = 0xff101f32;
-    private static final int ACCENT = 0xff006d64;
-    private static final int PAPER = 0xfff3f6fa;
+    private static final int HERO = 0xff17283c;
+    private static final int HERO_MUTED = 0xffc0cedd;
+    private static final int HERO_ACCENT = 0xff91dccb;
     private static final String[] SCOPES = {"上证指数成分", "沪市主板", "深市主板", "科创板", "创业板", "北交所"};
     private static final int PAGE_SIZE = 40;
 
@@ -65,12 +64,12 @@ public final class MainActivity extends Activity {
     private LinearLayout body;
     private Runnable back;
     private String tab = "board";
+    private int ink, muted, accent, paper, surface, border, soft, warning, warningSurface, danger, dangerSurface;
 
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(NAVY);
-        getWindow().setNavigationBarColor(NAVY);
+        applyPalette();
         boardScopes.addAll(getPreferences(MODE_PRIVATE).getStringSet("boardScopes", new HashSet<>()));
         stOnly = getPreferences(MODE_PRIVATE).getBoolean("stOnly", false);
         groups = new GroupsScreen(this, getPreferences(MODE_PRIVATE));
@@ -78,6 +77,26 @@ public final class MainActivity extends Activity {
         catch (org.json.JSONException ignored) { liveResults = new JSONObject(); }
         layout("正在读取离线档案");
         new Thread(this::loadArchive, "valuecompass-archive").start();
+    }
+
+    private void applyPalette() {
+        boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+            == Configuration.UI_MODE_NIGHT_YES;
+        ink = dark ? 0xffedf4fa : 0xff172539;
+        muted = dark ? 0xffadbed0 : 0xff4c5f76;
+        accent = dark ? HERO_ACCENT : 0xff00675e;
+        paper = dark ? 0xff111923 : 0xffeef2f6;
+        surface = dark ? 0xff17222f : Color.WHITE;
+        border = dark ? 0xff35495f : 0xffd7e0ea;
+        soft = dark ? 0xff1f3c3b : 0xffe0f0ed;
+        warning = dark ? 0xfff4ce89 : 0xff70490b;
+        warningSurface = dark ? 0xff3c3020 : 0xfffff2d5;
+        danger = dark ? 0xffffb4ab : 0xff8c2923;
+        dangerSurface = dark ? 0xff492825 : 0xffffe7e4;
+        getWindow().setStatusBarColor(surface);
+        getWindow().setNavigationBarColor(surface);
+        getWindow().getDecorView().setSystemUiVisibility(dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
 
     private void loadArchive() {
@@ -131,7 +150,7 @@ public final class MainActivity extends Activity {
             getSystemService(InputMethodManager.class).hideSoftInputFromWindow(focused.getWindowToken(), 0);
         }
         LinearLayout root = column();
-        root.setBackgroundColor(PAPER);
+        root.setBackgroundColor(surface);
         if (android.os.Build.VERSION.SDK_INT >= 35) {
             root.setOnApplyWindowInsetsListener((view, insets) -> {
                 android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars()
@@ -143,7 +162,7 @@ public final class MainActivity extends Activity {
         }
         LinearLayout header = column();
         header.setPadding(dp(16), dp(10), dp(16), dp(8));
-        header.setBackgroundColor(NAVY);
+        header.setBackgroundColor(surface);
         LinearLayout brand = new LinearLayout(this);
         brand.setGravity(Gravity.CENTER_VERTICAL);
         ImageView mark = new ImageView(this);
@@ -151,26 +170,34 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams iconSize = new LinearLayout.LayoutParams(dp(32), dp(32));
         iconSize.setMargins(0, 0, dp(9), 0);
         brand.addView(mark, iconSize);
-        brand.addView(text("价值罗盘", 21, Color.WHITE, true));
+        LinearLayout brandName = column();
+        brandName.addView(text("价值罗盘", 18, ink, true));
+        brandName.addView(text("VALUECOMPASS", 10, muted, true));
+        brand.addView(brandName);
         header.addView(brand);
-        if (endpoints != null) {
-            LinearLayout nav = new LinearLayout(this);
-            nav.setGravity(Gravity.CENTER_VERTICAL);
-            nav.addView(tabButton("价值榜", "board", this::showBoard), navWidth());
-            nav.addView(tabButton("公司数据", "companies", this::showCompanies), navWidth());
-            nav.addView(tabButton("分组", "groups", groups::show), navWidth());
-            nav.addView(tabButton("已存评测", "ratings", this::showRatings), navWidth());
-            header.addView(nav);
-        }
         root.addView(header);
+        divider(root);
         ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(paper);
         body = column();
         body.setPadding(dp(16), dp(14), dp(16), dp(30));
         scroll.addView(body);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        if (endpoints != null) {
+            divider(root);
+            LinearLayout nav = new LinearLayout(this);
+            nav.setPadding(dp(8), dp(4), dp(8), dp(4));
+            nav.addView(tabButton("价值榜", "board", R.drawable.nav_board, this::showBoard), navWidth());
+            nav.addView(tabButton("公司数据", "companies", R.drawable.nav_companies, this::showCompanies), navWidth());
+            nav.addView(tabButton("分组", "groups", R.drawable.nav_groups, groups::show), navWidth());
+            nav.addView(tabButton("已存评测", "ratings", R.drawable.nav_ratings, this::showRatings), navWidth());
+            root.addView(nav);
+        }
         setContentView(root);
         if (back != null) action(body, "返回列表", back);
-        body.addView(text(title, 25, INK, true));
+        TextView heading = text(title, 25, ink, true);
+        if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+        body.addView(heading);
     }
 
     private void headerInset(View root, int top) {
@@ -182,8 +209,7 @@ public final class MainActivity extends Activity {
         tab = "board";
         back = null;
         layout("价值榜");
-        note("行情日 " + tradeDate + " · " + ("close".equals(market.optString("mode")) ? "收盘" : "盘中") + "研究快照");
-        note("研究分 0–100 · " + ranked.size() + " 只有可比研究分");
+        showMarketSummary();
         String scope = boardScopes.isEmpty() ? "全市场" : android.text.TextUtils.join("、", boardScopes);
         action(body, "筛选 · " + scope + (stOnly ? " · 仅 ST" : ""), this::filters);
         List<JSONObject> matches = new ArrayList<>();
@@ -214,6 +240,34 @@ public final class MainActivity extends Activity {
                 value(row, "security") + " · " + value(row, "industry"), value(row, "score") + " 分",
                 () -> showMarketDetail(row, market)), 0, body);
         }
+    }
+
+    private void showMarketSummary() {
+        LinearLayout hero = column();
+        pad(hero, 14);
+        hero.setBackground(shape(HERO, HERO, 14));
+        hero.addView(text("市场研究快照", 13, HERO_ACCENT, true));
+        hero.addView(text("沪深京 A 股", 20, Color.WHITE, true));
+        hero.addView(text(tradeDate + " · " + ("close".equals(market.optString("mode")) ? "收盘后" : "盘中")
+            + " · 财报期 " + value(market, "period"), 13, HERO_MUTED, false));
+        LinearLayout stats = new LinearLayout(this);
+        stats.setPadding(0, dp(9), 0, 0);
+        addMarketStat(stats, "可比候选", market, "ranked");
+        addMarketStat(stats, "行情覆盖", market.optJSONObject("captures"), "accepted");
+        addMarketStat(stats, "匹配利润", market, "matched_financials");
+        hero.addView(stats);
+        body.addView(hero, rowSpacing());
+    }
+
+    private void addMarketStat(LinearLayout stats, String name, JSONObject source, String key) {
+        LinearLayout stat = column();
+        stat.addView(text(name, 12, HERO_MUTED, false));
+        String amount = source == null || source.isNull(key) ? "暂缺" : String.format(Locale.CHINA, "%,d", source.optInt(key));
+        TextView count = text(amount, 21, HERO_ACCENT, true);
+        count.setMaxLines(1);
+        count.setAutoSizeTextTypeUniformWithConfiguration(11, 21, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        stat.addView(count);
+        stats.addView(stat, navWidth());
     }
 
     private boolean inScope(JSONObject company) {
@@ -275,7 +329,7 @@ public final class MainActivity extends Activity {
                 listPage(rows, renderer, end, target);
             });
         }
-        if (rows.isEmpty()) target.addView(text("这个筛选范围暂无记录。", 15, MUTED, false));
+        if (rows.isEmpty()) target.addView(text("这个筛选范围暂无记录。", 15, muted, false));
     }
 
     private void showMarketDetail(JSONObject row, JSONObject market) {
@@ -308,7 +362,12 @@ public final class MainActivity extends Activity {
         query.setHint("输入证券代码或公司名称");
         query.setTextSize(16);
         query.setText(searchText);
-        body.addView(query);
+        styleInput(query);
+        android.graphics.drawable.Drawable search = getDrawable(R.drawable.nav_search).mutate();
+        search.setTint(muted);
+        query.setCompoundDrawablesRelativeWithIntrinsicBounds(search, null, null, null);
+        query.setCompoundDrawablePadding(dp(9));
+        body.addView(query, rowSpacing());
         action(body, serverUrl.isEmpty() ? "连接研究服务" : "研究服务已配对", this::connectionSettings);
         LinearLayout results = column();
         if (!serverUrl.isEmpty()) {
@@ -359,7 +418,7 @@ public final class MainActivity extends Activity {
                 .thenComparing(row -> row.optString("id")));
         }
         if (matches.isEmpty()) {
-            target.addView(text("证券档案中没有匹配的公司。", 15, MUTED, false));
+            target.addView(text("证券档案中没有匹配的公司。", 15, muted, false));
             return;
         }
         listPage(matches, (company, position) -> rowCard(target, value(company, "name"),
@@ -378,14 +437,14 @@ public final class MainActivity extends Activity {
         String token = serverToken;
         LinearLayout requestView = body;
         results.removeAllViews();
-        results.addView(text("正在查询研究服务…", 15, MUTED, false));
+        results.addView(text("正在查询研究服务…", 15, muted, false));
         new Thread(() -> {
             try {
                 JSONObject response = MobileResearch.directory(origin, token, keyword);
                 runOnUiThread(() -> {
                     if (isDestroyed() || body != requestView || !keyword.equals(query.getText().toString().trim())) return;
                     results.removeAllViews();
-                    results.addView(text("名单日期 " + response.optString("observed_utc").split("T")[0], 14, MUTED, false));
+                    results.addView(text("名单日期 " + response.optString("observed_utc").split("T")[0], 14, muted, false));
                     listPage(objects(response.optJSONArray("matches")), (company, position) ->
                         rowCard(results, value(company, "name"), value(company, "id") + " · " + marketName(company),
                             company.optBoolean("st") ? "ST" : "", () -> showCompany(company)), 0, results);
@@ -395,7 +454,7 @@ public final class MainActivity extends Activity {
                     if (isDestroyed() || body != requestView || !keyword.equals(query.getText().toString().trim())) return;
                     listCompanies(results, keyword.toUpperCase(Locale.ROOT), false);
                     results.addView(text(problem instanceof MobileResearch.Failure ? problem.getMessage()
-                        : "无法查询最新名单，已显示本机档案。", 14, MUTED, false));
+                        : "无法查询最新名单，已显示本机档案。", 14, muted, false));
                 });
             }
         }, "valuecompass-directory").start();
@@ -404,7 +463,7 @@ public final class MainActivity extends Activity {
     void connectionSettings() {
         LinearLayout form = column();
         form.setPadding(dp(24), dp(4), dp(24), dp(6));
-        form.addView(text("输入你自己的 HTTPS 研究服务地址及配对密钥。", 15, MUTED, false));
+        form.addView(text("输入你自己的 HTTPS 研究服务地址及配对密钥。", 15, muted, false));
         EditText address = new EditText(this);
         address.setSingleLine(true);
         address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
@@ -640,16 +699,33 @@ public final class MainActivity extends Activity {
     private void renderRating(JSONObject rating, JSONObject summary, JSONArray acquisitions) {
         if (rating == null) return;
         note("评测日期 " + value(rating, "as_of") + " · 规则 " + value(rating, "rules_version"));
-        line("综合分", value(rating, "overall"));
-        line("置信状态", label(value(rating, "confidence")));
         JSONObject groups = rating.optJSONObject("groups");
-        line("企业质量", score(groups, "quality"));
-        line("股票估值", score(groups, "valuation"));
-        section("研究简评");
-        if (summary != null) note(label(value(summary, "assessment")));
-        for (JSONObject risk : objects(rating.optJSONArray("risks"))) {
-            note("风险提示：" + label(value(risk, "code")));
+        body.addView(scoreCard("综合评分", value(rating, "overall"),
+            "置信状态 · " + label(value(rating, "confidence")), true), rowSpacing());
+        LinearLayout dimensions = new LinearLayout(this);
+        for (String dimension : new String[]{"quality", "valuation"}) {
+            JSONObject group = groups == null ? null : groups.optJSONObject(dimension);
+            LinearLayout.LayoutParams size = navWidth();
+            if ("quality".equals(dimension)) size.setMarginEnd(dp(8));
+            dimensions.addView(scoreCard("quality".equals(dimension) ? "企业质量" : "估值水平",
+                value(group, "score"), "覆盖 " + amount(group, "coverage", "ratio"), false), size);
         }
+        body.addView(dimensions, rowSpacing());
+        note("财报期 " + value(rating, "annual_period") + " · 行情日 " + value(rating, "valuation_date"));
+        section("风险提示");
+        List<JSONObject> risks = objects(rating.optJSONArray("risks"));
+        if (risks.isEmpty()) note("此快照没有记录风险提示。");
+        for (JSONObject risk : risks) {
+            boolean veto = "veto".equals(value(risk, "severity"));
+            TextView item = text((veto ? "风险否决" : "提示") + " · " + label(value(risk, "code")),
+                14, veto ? danger : warning, true);
+            pad(item, 12);
+            int riskSurface = veto ? dangerSurface : warningSurface;
+            item.setBackground(shape(riskSurface, riskSurface, 10));
+            body.addView(item, rowSpacing());
+        }
+        section("研究简评");
+        note(summary == null ? "暂缺" : label(value(summary, "assessment")));
         if (acquisitions != null) {
             section("数据获取");
             for (JSONObject acquisition : objects(acquisitions)) {
@@ -659,15 +735,28 @@ public final class MainActivity extends Activity {
         }
         section("分项依据");
         for (JSONObject factor : objects(rating.optJSONArray("factors"))) {
-            line(label(value(factor, "metric")), value(factor, "points") + " 分 · 权重 " + value(factor, "weight")
-                + " · 值 " + amount(factor, "input", value(factor, "unit")));
-            if (!"ok".equals(value(factor, "status"))) note(label(value(factor, "status")));
+            String points = value(factor, "points");
+            String status = value(factor, "status");
+            line(label(value(factor, "metric")), ("—".equals(points) ? label(status) : points + " 分")
+                + " · 权重 " + value(factor, "weight") + " · 值 " + amount(factor, "input", value(factor, "unit")));
+        }
+        List<JSONObject> evidence = objects(rating.optJSONArray("evidence"));
+        if (!evidence.isEmpty()) {
+            section("证据来源");
+            for (JSONObject entry : evidence) {
+                note(value(entry, "period") + " · " + value(entry, "source") + " · 披露 " + value(entry, "disclosed"));
+            }
         }
     }
 
-    private String score(JSONObject groups, String name) {
-        JSONObject group = groups == null ? null : groups.optJSONObject(name);
-        return value(group, "score") + " · 覆盖 " + amount(group, "coverage", "ratio");
+    private LinearLayout scoreCard(String name, String value, String detail, boolean primary) {
+        LinearLayout card = column();
+        pad(card, 12);
+        card.setBackground(shape(primary ? soft : surface, border, 12));
+        card.addView(text(name, 14, muted, true));
+        card.addView(text("—".equals(value) ? "暂缺" : value + " / 100", primary ? 29 : 19, primary ? accent : ink, true));
+        card.addView(text(detail, 12, muted, false));
+        return card;
     }
 
     private static java.util.List<JSONObject> objects(JSONArray array) {
@@ -731,12 +820,12 @@ public final class MainActivity extends Activity {
         return view;
     }
 
-    void note(String value) { body.addView(text(value, 14, MUTED, false)); }
+    void note(String value) { body.addView(text(value, 14, muted, false)); }
 
-    private void line(String name, String value) { body.addView(text(name + "  " + value, 16, INK, false)); }
+    private void line(String name, String value) { body.addView(text(name + "  " + value, 16, ink, false)); }
 
     private void section(String name) {
-        TextView view = text(name, 19, INK, true);
+        TextView view = text(name, 19, ink, true);
         view.setPadding(0, dp(16), 0, dp(4));
         body.addView(view);
     }
@@ -745,24 +834,71 @@ public final class MainActivity extends Activity {
         return new LinearLayout.LayoutParams(0, -2, 1);
     }
 
-    private Button tabButton(String title, String key, Runnable click) {
+    private Button tabButton(String title, String key, int icon, Runnable click) {
         Button button = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        boolean selected = key.equals(tab);
+        int color = selected ? accent : muted;
+        android.graphics.drawable.Drawable mark = getDrawable(icon).mutate();
+        mark.setTint(color);
+        button.setCompoundDrawablesRelativeWithIntrinsicBounds(null, mark, null, null);
+        button.setCompoundDrawablePadding(dp(3));
         button.setAllCaps(false);
         button.setText(title);
-        button.setTextColor(Color.WHITE);
-        button.setTextSize(15);
-        button.setSelected(key.equals(tab));
-        if (key.equals(tab)) button.setTypeface(null, Typeface.BOLD);
+        button.setTextColor(color);
+        button.setTextSize(12);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setMinimumHeight(dp(48));
+        button.setPadding(dp(2), dp(5), dp(2), dp(5));
+        button.setSelected(selected);
+        button.setBackground(ripple(shape(selected ? soft : surface, selected ? soft : surface, 10)));
+        if (selected) button.setTypeface(null, Typeface.BOLD);
         button.setOnClickListener(view -> click.run());
         return button;
     }
 
     private GradientDrawable card() {
+        return shape(surface, border, 12);
+    }
+
+    private GradientDrawable shape(int fill, int edge, int corner) {
         GradientDrawable shape = new GradientDrawable();
-        shape.setColor(Color.WHITE);
-        shape.setCornerRadius(dp(12));
-        shape.setStroke(dp(1), 0xffdde5ec);
+        shape.setColor(fill);
+        shape.setCornerRadius(dp(corner));
+        if (fill != edge) shape.setStroke(dp(1), edge);
         return shape;
+    }
+
+    private android.graphics.drawable.RippleDrawable ripple(GradientDrawable background) {
+        return new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf((accent & 0x00ffffff) | 0x28000000), background, null);
+    }
+
+    private void divider(LinearLayout target) {
+        View line = new View(this);
+        line.setBackgroundColor(border);
+        target.addView(line, new LinearLayout.LayoutParams(-1, dp(1)));
+    }
+
+    private void pad(View view, int size) {
+        int distance = dp(size);
+        view.setPadding(distance, distance, distance, distance);
+    }
+
+    void styleInput(EditText input) {
+        input.setTextColor(ink);
+        input.setHintTextColor(muted);
+        input.setMinimumHeight(dp(48));
+        pad(input, 12);
+        android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, shape(surface, accent, 10));
+        states.addState(new int[]{}, card());
+        input.setBackground(states);
+    }
+
+    void addInput(LinearLayout parent, EditText input) {
+        styleInput(input);
+        parent.addView(input, rowSpacing());
     }
 
     private LinearLayout.LayoutParams rowSpacing() {
@@ -776,14 +912,13 @@ public final class MainActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), dp(8), dp(14), dp(8));
         row.setMinimumHeight(dp(62));
-        row.setBackground(new android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(0x22006d64), card(), null));
+        row.setBackground(ripple(card()));
         LinearLayout labels = column();
-        labels.addView(text(title, 16, INK, true));
-        labels.addView(text(info, 13, MUTED, false));
+        labels.addView(text(title, 16, ink, true));
+        labels.addView(text(info, 13, muted, false));
         row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
         if (!badge.isEmpty()) {
-            TextView score = text(badge, 16, ACCENT, true);
+            TextView score = text(badge, 16, accent, true);
             score.setPadding(dp(8), dp(3), 0, dp(3));
             row.addView(score);
         }
@@ -795,11 +930,10 @@ public final class MainActivity extends Activity {
 
     Button action(LinearLayout target, String title, Runnable click) {
         Button button = new Button(this, null, android.R.attr.borderlessButtonStyle);
-        button.setBackground(new android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(0x22006d64), card(), null));
+        button.setBackground(ripple(card()));
         button.setText(title);
         button.setTextSize(16);
-        button.setTextColor(ACCENT);
+        button.setTextColor(accent);
         button.setAllCaps(false);
         button.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         button.setPadding(dp(13), dp(10), dp(10), dp(10));
