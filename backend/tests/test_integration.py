@@ -122,7 +122,7 @@ def test_api_and_failed_fetch_preserve_last_good_snapshot(isolated_db):
     failed = ingest_call(engine, FakeProvider(FetchError("模拟上游超时")), IDENTITY, CALL, START, END, False)
     assert failed["status"] == "failed"
     with TestClient(create_app(config)) as client:
-        assert client.get("/api/v1/health").json()["database_revision"] == "0001"
+        assert client.get("/api/v1/health").json()["database_revision"] == "0002"
         assert client.get("/api/v1/version").json()["stage"] == "V0.1_FOUNDATION"
         assert client.get("/api/v1/securities", params={"query": "0000"}).json()[0]["id"] == IDENTITY
         assert client.get("/api/v1/securities", params={"query": "%"}).json() == []
@@ -151,3 +151,34 @@ def test_parallel_ingests_preserve_unique_revision(isolated_db):
         runs = list(workers.map(lambda _: ingest(), range(2)))
     assert [run["status"] for run in runs] == ["ok", "ok"]
     assert sorted(run["inserted"] for run in runs) == [0, 1]
+
+
+def test_rating_batch_resumes_and_keeps_historical_evidence_cutoff(isolated_db):
+    engine, _, config = isolated_db
+    ingest_call(engine, FakeProvider([raw()]), IDENTITY, CALL, START, END, False)
+    with TestClient(create_app(config)) as client:
+        ancient = client.post("/api/v1/securities/000001/rating", json={"as_of": "2026-03-01"}).json()
+        present = client.post("/api/v1/securities/000001/rating", json={"as_of": "2026-03-03"}).json()
+        repeated = client.post("/api/v1/securities/000001/rating", json={"as_of": "2026-03-03"}).json()
+        assert ancient["evidence"] == []
+        assert present["evidence"][0]["disclosed"] == "2026-02-28"
+        assert repeated == present
+        evidence_id = present["evidence"][0]["id"]
+        endpoint = f"/api/v1/ratings/{present['id']}/evidence"
+        assert client.get(f"{endpoint}/{evidence_id}").status_code == 200
+        assert client.get(f"{endpoint}/{evidence_id + 1}").status_code == 404
+        batch = client.post(
+            "/api/v1/rating-batches",
+            json={
+                "symbols": ["000001", "SZ.000001", "600103"],
+                "as_of": "2026-03-03",
+            },
+        ).json()
+        url = f"/api/v1/rating-batches/{batch['id']}"
+        partial = client.post(url + "/run?count=1").json()
+        assert partial["total"] == 2 and not partial["finished"]
+        assert partial["results"][0]["id"] == present["id"]
+        assert client.get(url).json() == partial
+        completed = client.post(url + "/run").json()
+        assert completed["finished"] and completed["results"][1]["status"] == "missing_security"
+        assert client.post(url + "/run").json() == completed

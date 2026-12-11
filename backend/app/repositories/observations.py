@@ -93,10 +93,27 @@ def latest_rows(
     *,
     as_of: date | None = None,
     source: str | None = None,
+    period_start: date | None = None,
+    period_before: date | None = None,
+    observed_before: datetime | None = None,
+    disclosed_before: date | None = None,
 ) -> list[Observation]:
     conditions = [Observation.security_id == identity, Observation.dataset.in_(datasets)]
     if source:
         conditions.append(Observation.source_id == source)
+    if period_start is not None:
+        conditions.append(Observation.period >= period_start)
+    if period_before is not None:
+        conditions.append(Observation.period < period_before)
+    if observed_before is not None:
+        conditions.append(Observation.retrieved_at < observed_before)
+    if disclosed_before is not None:
+        conditions.extend(
+            (
+                Observation.disclosed < disclosed_before,
+                or_(Observation.upstream_updated.is_(None), Observation.upstream_updated < disclosed_before),
+            )
+        )
     if as_of == date.min:
         return []
     if as_of:

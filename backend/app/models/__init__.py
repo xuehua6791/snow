@@ -75,3 +75,23 @@ class QualityCheck(Base):
     severity: Mapped[str] = mapped_column(String(16))
     rule: Mapped[str] = mapped_column(String(64))
     detail: Mapped[str] = mapped_column(Text)
+
+
+class RatingRecord(Base):
+    __tablename__ = "rating_record"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    security_id: Mapped[str] = mapped_column(ForeignKey("security.id"), index=True)
+    as_of: Mapped[date] = mapped_column(index=True)
+    created_utc: Mapped[datetime]
+    payload: Mapped[dict] = mapped_column(JSON)
+
+
+class RatingBatch(Base):
+    __tablename__ = "rating_batch"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    as_of: Mapped[date | None]
+    created_utc: Mapped[datetime]
+    symbols: Mapped[list] = mapped_column(JSON)
+    results: Mapped[list] = mapped_column(JSON)
