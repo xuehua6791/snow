@@ -87,3 +87,21 @@ uv run --locked python -m app.pipelines.backup ../data/restored.sqlite3 --source
 ```
 
 完整的回归证据、实测和未完成项见 [集成候选报告](reports/INTEGRATED_CANDIDATE.md)。公网使用需单独部署认证和持久储存。
+
+## 同交易日 PE 研究观察
+
+V0.8 开发候选增加了腾讯带时间戳的行情与总市值配对，以及东方财富批量归母净利润归档。前端「价值榜 → 市场 PE 观察」单独展示普通候选与归因证据，按同业 ROE/净利率分位与低 PE 分位排序。这个观察与原有完整价值榜的评分口径分开。
+
+在 `backend/` 完成报告期初筛后，按顺序运行以下命令。利润归档需要先于行情抓取完成。
+
+```text
+uv run --locked python -m app.pipelines.market universe
+uv run --locked python -m app.pipelines.market screen --period 2026-09-30
+uv run --locked python -m app.pipelines.breadth profit --period 2026-09-30
+uv run --locked python -m app.pipelines.quotes intraday
+uv run --locked python -m app.pipelines.breadth rank --period 2026-09-30
+```
+
+收盘后模式使用 `quotes close` 与 `breadth rank --mode close`，仅在上海时间 17:00 后抓取当日时间戳满足收盘要求的行情。正式榜仍按完整覆盖门槛发布。运行 `daily` 会接续这套采集。在常驻设备上可设置 `VC_RUN_DAILY_WORKER=true` 启动受应用监护的交易日工作进程，`VC_DAILY_WORKER_BUDGET` 控制逐股采集数量。默认关闭。可用 `/api/v1/operations/status` 查看进程开关和最近更新结果。
+
+本次真实行情、利润匹配、Windows 托管验证和移动浏览器证据见 [V0.8 验证记录](reports/V0.8_MARKET_COVERAGE.md)。
