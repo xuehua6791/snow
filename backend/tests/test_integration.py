@@ -127,7 +127,7 @@ def test_api_and_failed_fetch_preserve_last_good_snapshot(isolated_db):
             client.get("/api/v1/health").json()["database_revision"]
             == ScriptDirectory.from_config(migrations).get_current_head()
         )
-        assert client.get("/api/v1/version").json()["stage"] == "V0.1_FOUNDATION"
+        assert client.get("/api/v1/version").json()["stage"] == "V0.7_INTEGRATED_CANDIDATE"
         assert client.get("/api/v1/securities", params={"query": "0000"}).json()[0]["id"] == IDENTITY
         assert client.get("/api/v1/securities", params={"query": "%"}).json() == []
         assert client.get("/api/v1/securities", params={"query": " "}).status_code == 422

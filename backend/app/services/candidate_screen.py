@@ -46,7 +46,10 @@ def screen_report(
         if identity in accepted:
             duplicate.add(identity)
             continue
-        stamp = parse_date(raw.get("最新公告日期"))
+        try:
+            stamp = parse_date(raw.get("最新公告日期"))
+        except (TypeError, ValueError):
+            stamp = None
         accepted[identity] = (raw, stamp)
     candidates = []
     covered = 0

@@ -7,7 +7,7 @@ from app.api.market_board import router as board_router
 from app.api.ratings import router as ratings_router
 from app.api.routes import router
 from app.api.watchlists import router as watchlists_router
-from app.core.config import ROOT, Settings, settings
+from app.core.config import PRODUCT_VERSION, ROOT, Settings, settings
 from app.core.db import make_engine
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -28,7 +28,7 @@ def create_app(config: Settings | None = None) -> FastAPI:
         finally:
             application.state.engine.dispose()
 
-    app = FastAPI(title="ValueCompass API", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="ValueCompass API", version=PRODUCT_VERSION, lifespan=lifespan)
     app.include_router(router)
     app.include_router(ratings_router)
     app.include_router(watchlists_router)

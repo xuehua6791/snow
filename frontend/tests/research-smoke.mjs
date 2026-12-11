@@ -23,6 +23,7 @@ try {
   await expect(page.getByRole('heading', { name: '北新建材 · 评测详情' })).toBeVisible()
   await expect(page.getByText('评分明细', { exact: true })).toBeVisible()
   await expect(page.getByText(/证据来源/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: '研究简评' })).toBeVisible()
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
   const install = await page.evaluate(async () => {
     await navigator.serviceWorker.ready
@@ -32,11 +33,22 @@ try {
   assert.deepEqual(install, { display: 'standalone', icons: 2, start: '/#research' })
   await page.reload()
   await expect(page.getByText('2 / 2 已完成')).toBeVisible()
+  await page.getByRole('navigation').getByText('价值榜').click()
+  await expect(page.getByText(/部分数据预览/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: '财报初筛' })).toBeVisible()
+  const screen = await (await page.request.get(base + '/api/v1/market-screen')).json()
+  assert.ok(screen.qualified > 0)
+  await expect(page.getByText(new RegExp('符合初筛 ' + screen.qualified + ' 只'))).toBeVisible()
+  await page.getByRole('link', { name: /北新建材/ }).click()
+  await expect(page.getByRole('heading', { name: '北新建材 · 评测详情' })).toBeVisible()
+  if (process.env.VC_RESEARCH_SCREENSHOT) {
+    await page.screenshot({ path: process.env.VC_RESEARCH_SCREENSHOT })
+  }
   await context.setOffline(true)
   await page.reload()
   await expect(page.getByText(/当前离线/)).toBeVisible()
   assert.deepEqual(errors, [])
-  console.log('PASS 390px import, deduplication, quantity, rating, details, resume and PWA offline shell')
+  console.log('PASS 390px import, deduplication, quantity, rating, details, summary, resume, candidate board and PWA offline shell')
 } finally {
   await browser.close()
 }

@@ -54,3 +54,36 @@ npm --prefix frontend run build
 默认只监听 `127.0.0.1`。同一可信局域网内，可将 `.env` 的 `VC_HOST` 改为主机的局域网 IP，用手机访问该 IP 的端口 3000。将系统防火墙限制在可信网段。应用目前无用户鉴权，使用后恢复回环地址。不要配置路由器端口转发或将它公开到互联网。
 
 继续开发时先读 [AGENTS](AGENTS.md)、[项目状态](docs/PROJECT_STATE.md) 和 [架构](docs/ARCHITECTURE.md)。V0.2 接续条件见 [评级设计](docs/RATING_DESIGN.md)。
+
+## 研究工作台与手机入口
+
+当前开发候选在 `codex/valuecompass-build`，可用 `git clone --branch codex/valuecompass-build https://github.com/xuehua6791/snow.git` 获取。提交及阶段限制见 [项目状态](docs/PROJECT_STATE.md)。
+
+在首页选「批量评测」，粘贴代码或导入 CSV，预览后保存分组。可以勾选股票并指定数量，评测结束后点证券名称查看分项依据与简评。已有批量任务可以恢复，未采集到的证券明确显示数据缺失。同花顺分享链接仍待实际验证。
+
+在支持 PWA 的安卓浏览器中，可使用浏览器菜单的「安装应用」或「添加到主屏幕」。需要可信 HTTPS 来源。桌面快捷方式默认进入批量评测页。离线仅提供界面框架及状态提醒，研究数据仍通过已认证或本地服务读取。
+
+## 价值榜、日常更新与备份
+
+启动服务后选择「价值榜」，可分别查阅已发布榜、覆盖不足时的研究预览，以及独立的财报初筛。当前全市场名单已核验，详细估值覆盖仍不足。可从 `backend/` 执行以下命令。
+
+```text
+uv run --locked python -m app.pipelines.market universe
+uv run --locked python -m app.pipelines.market screen --period 2026-09-30
+uv run --locked python -m app.pipelines.market board
+uv run --locked python -m app.pipelines.daily --budget 12
+uv run --locked python -m app.pipelines.daily --watch --budget 12
+```
+
+将报告期改为需要核查的已结束标准季度。常驻模式每五分钟检查交易日，上海时间 17:00 后才处理当日。数据刷新按运行预算和关注分组优先级推进。只有足够当日数据覆盖的榜单才发布。临时云端预览的生命周期受环境控制。
+
+可选设置 `VC_LOCAL_MODEL` 为已经在本机 Ollama 安装的模型名称。系统仅向回环端口发送已有评分的指标键和分数；默认使用无需模型的规则摘要。异常时继续使用规则摘要。
+
+备份到一个尚不存在的路径，再从备份恢复到一个新路径。可以先用新路径启动验证，再调整 `VC_DATABASE_URL`。
+
+```text
+uv run --locked python -m app.pipelines.backup ../data/backup.sqlite3
+uv run --locked python -m app.pipelines.backup ../data/restored.sqlite3 --source ../data/backup.sqlite3
+```
+
+完整的回归证据、实测和未完成项见 [集成候选报告](reports/INTEGRATED_CANDIDATE.md)。公网使用需单独部署认证和持久储存。
