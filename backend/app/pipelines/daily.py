@@ -13,14 +13,14 @@ from app.core.db import make_engine
 from app.core.normalize import parse_date, utc_now
 from app.models import DailyRun, FetchRun, Observation, Security, Watchlist
 from app.pipelines.ingest import ingest_call
-from app.pipelines.market import refresh_universe
+from app.pipelines.market import refresh_screen, refresh_universe
 from app.providers.akshare import AKShareProvider
 from app.providers.base import Call, FetchError
 from app.providers.catalog import calls
 from app.repositories.observations import insert_identity
 from app.services.candidate_screen import latest_screen
 from app.services.market_board import make_board
-from app.services.ratings import SHANGHAI
+from app.services.ratings import SHANGHAI, local_date
 from sqlalchemy import Engine, func, select, update
 from sqlalchemy.orm import Session
 
@@ -95,6 +95,27 @@ def mark(engine: Engine, day: date, token: str, state: str, result: dict) -> boo
             .values(state=state, touched_utc=utc_now(), result=result)
         )
         return touched.rowcount == 1
+
+
+def normal_reporting_period(day: date) -> date:
+    dates = [
+        (date(day.year - 1, 10, 31), date(day.year - 1, 9, 30)),
+        (date(day.year, 4, 30), date(day.year, 3, 31)),
+        (date(day.year, 8, 31), date(day.year, 6, 30)),
+        (date(day.year, 10, 31), date(day.year, 9, 30)),
+    ]
+    return max(period for deadline, period in dates if deadline <= day)
+
+
+def maintain_screen(engine: Engine, day: date) -> str | None:
+    if day != local_date():
+        return None
+    period = normal_reporting_period(day)
+    with Session(engine) as session, session.begin():
+        prior = latest_screen(session)
+        if prior and prior.period >= period and utc_now() - prior.observed_utc < timedelta(days=7):
+            return prior.id
+        return refresh_screen(session, period).id
 
 
 def targets(session: Session, budget: int, members: set[str], priority: set[str]) -> list[str]:
@@ -179,6 +200,12 @@ def run(engine: Engine, provider: AKShareProvider, day: date, budget: int, force
         with Session(engine) as session, session.begin():
             universe = refresh_universe(session)
             member_ids = {row["security"] for row in universe.members}
+        if budget:
+            try:
+                report["screen_id"] = maintain_screen(engine, day)
+            except (FetchError, ValueError) as exc:
+                report["failures"].append({"dataset": "earnings_screen", "message": type(exc).__name__})
+        with Session(engine) as session:
             priority = {s for group in session.scalars(select(Watchlist)) for s in group.symbols}
             selected = targets(session, budget, member_ids, priority)
             report["universe_count"] = len(member_ids)

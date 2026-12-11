@@ -28,6 +28,19 @@ def refresh_universe(session: Session, *, refresh: bool = False):
     return row
 
 
+def refresh_screen(session: Session, period: date, *, refresh: bool = False):
+    universe = universe_at(session)
+    if not universe:
+        raise ValueError("请先更新 A 股证券名单")
+    request = Call("screen", "东方财富", "stock_yjbb_em", {"date": period.strftime("%Y%m%d")})
+    config = settings()
+    provider = AKShareProvider(config.model_copy(update={"http_timeout": max(config.http_timeout, 85)}))
+    response = provider.fetch(request, refresh=refresh)
+    source = f"akshare:{request.function}@{response.version}"
+    result = screen_report(period, response.rows, universe, response.retrieved_at, source)
+    return store_screen(session, period, universe, response.retrieved_at, result)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="更新真实 A 股名单或计算可追溯价值候选榜")
     actions = parser.add_subparsers(dest="action", required=True)
@@ -61,19 +74,8 @@ def main() -> None:
                     (12, 31),
                 } or period >= local_date():
                     parser.error("请指定已结束的标准报告期")
-                universe_row = universe_at(session)
-                if not universe_row:
-                    parser.error("请先更新 A 股证券名单")
-                request = Call("screen", "东方财富", "stock_yjbb_em", {"date": period.strftime("%Y%m%d")})
-                config = settings()
-                provider = AKShareProvider(
-                    config.model_copy(update={"http_timeout": max(config.http_timeout, 85)})
-                )
-                response = provider.fetch(request, refresh=args.refresh)
-                source = f"akshare:{request.function}@{response.version}"
-                result = screen_report(period, response.rows, universe_row, response.retrieved_at, source)
-                entry = store_screen(session, period, universe_row, response.retrieved_at, result)
-                result = {k: v for k, v in result.items() if k != "candidates"} | {
+                entry = refresh_screen(session, period, refresh=args.refresh)
+                result = {k: v for k, v in entry.payload.items() if k != "candidates"} | {
                     "id": entry.id,
                     "candidates": len(entry.payload["candidates"]),
                 }

@@ -1,6 +1,6 @@
 from app.api.routes import Database
 from app.models import DailyRun
-from app.services.candidate_screen import latest_screen
+from app.services.candidate_screen import latest_screen, ranked_candidates
 from app.services.market_board import latest_board, universe_at
 from fastapi import APIRouter, Query
 from sqlalchemy import select
@@ -49,5 +49,5 @@ def market_screen(session: Database, limit: int = Query(30, ge=1, le=100)):
         **info,
         "id": row.id,
         "qualified": len(info["candidates"]),
-        "candidates": info["candidates"][:limit],
+        "candidates": ranked_candidates(info["candidates"])[:limit],
     }

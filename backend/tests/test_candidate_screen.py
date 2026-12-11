@@ -35,3 +35,16 @@ def test_screen_reports_market_denominator_and_excludes_after_cutoff():
         "missing_source_report": 1,
         "name_risk_warning": 1,
     }
+
+
+def test_peer_comparison_requires_industry_sample_and_preserves_ties():
+    from app.services.candidate_screen import ranked_candidates
+
+    values = [
+        {"security": f"SH.60000{i}", "industry": "fixture", "roe": str(i), "net_margin": str(i)}
+        for i in range(10)
+    ]
+    values += [{"security": "SH.600010", "industry": None, "roe": "90", "net_margin": "90"}]
+    ranked = ranked_candidates(values)
+    assert ranked[0]["security"] == "SH.600009" and ranked[0]["peer_percentile"] == 100
+    assert ranked[-1]["peer_percentile"] is None

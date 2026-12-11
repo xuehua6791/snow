@@ -126,3 +126,44 @@ def store_screen(
         payload=payload,
     )
     return session.get(EarningsScreen, key)
+
+
+def ranked_candidates(candidates: list[dict]) -> list[dict]:
+    """Compare earnings strength within the source industry among qualified peers."""
+    from bisect import bisect_left, bisect_right
+    from collections import defaultdict
+    from decimal import Decimal
+
+    by_sector = defaultdict(list)
+    for row in candidates:
+        if row["industry"]:
+            by_sector[row["industry"]].append(row)
+    measurements = {}
+    for peers in by_sector.values():
+        if len(peers) < 10:
+            continue
+        measures = ("roe", "net_margin")
+        ordered = {key: sorted(Decimal(row[key]) for row in peers) for key in measures}
+        for row in peers:
+            levels = []
+            for key, values in ordered.items():
+                raw = Decimal(row[key])
+                midpoint = (bisect_left(values, raw) + bisect_right(values, raw) - 1) / 2
+                levels.append(midpoint / (len(peers) - 1))
+            measurements[row["security"]] = (round(50 * sum(levels), 2), len(peers))
+    result = [
+        {
+            **row,
+            "peer_percentile": measurements.get(row["security"], (None, None))[0],
+            "peer_count": measurements.get(row["security"], (None, None))[1],
+        }
+        for row in candidates
+    ]
+    return sorted(
+        result,
+        key=lambda row: (
+            row["peer_percentile"] is None,
+            -(row["peer_percentile"] or 0),
+            row["security"],
+        ),
+    )

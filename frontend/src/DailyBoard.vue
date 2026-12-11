@@ -7,7 +7,7 @@ type Board = {
   id: string; as_of: string; universe_size: number; researched: number; eligible: number
   excluded: Record<string, number>; entries: Entry[]; coverage: number; market_dates: string[]; published: boolean
 }
-type Candidate = { security: string; name: string | null; industry: string | null; disclosed: string }
+type Candidate = { security: string; name: string | null; industry: string | null; disclosed: string; peer_percentile: number | null; peer_count: number | null }
 type Screen = { period: string; universe_size: number; covered: number; qualified: number; candidates: Candidate[] }
 type Replay = { status: string; available_snapshots: number; total_return?: number; benchmark_return?: number; periods: unknown[] }
 type State = { board: Board | null; research_preview: Board | null; latest_update: { day: string; state: string; failures: number } | null }
@@ -103,13 +103,14 @@ onMounted(async () => {
   <section v-if="screen" class="panel research">
     <h2>财报初筛</h2>
     <p>{{ screen.period }} · 可核验 {{ screen.covered }} / {{ screen.universe_size }} 只 · 符合初筛 {{ screen.qualified }} 只</p>
-    <p class="muted">条件为正利润、正经营现金流和正净资产收益率。名单按证券代码展示。</p>
+    <p class="muted">条件为正利润、正经营现金流和正净资产收益率。按行业内 ROE 与净利率平均分位排列。</p>
     <details v-if="screen.candidates.length">
       <summary>查看候选</summary>
       <ul class="rating-list">
         <li v-for="entry in screen.candidates" :key="entry.security">
           <strong>{{ entry.name || entry.security }} · {{ entry.security }}</strong>
           <span class="muted">披露 {{ entry.disclosed }} · {{ entry.industry || '行业暂缺' }}</span>
+          <span v-if="entry.peer_percentile != null" class="muted">同行平均分位 {{ entry.peer_percentile }}% · {{ entry.peer_count }} 只</span>
         </li>
       </ul>
     </details>
