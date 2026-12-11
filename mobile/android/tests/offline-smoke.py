@@ -43,6 +43,10 @@ def main():
     assert adb("shell", "settings", "get", "global", "airplane_mode_on").strip() == "1"
     adb("shell", "am", "force-stop", APP)
     print(adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity").strip(), flush=True)
+    filter_control = find("筛选 ·")
+    if filter_control["text"] != "筛选 · 全市场":
+        tap(filter_control)
+        tap(find("重置", kind="android.widget.Button"))
     find("2316 只有可比研究分")
     find("行情日", "2026-12-11")
     first = find("1  新疆冠农", "100.0 分")
