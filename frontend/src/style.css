@@ -64,3 +64,17 @@ details dl { margin-top: 0.5rem; }
 .rating-result { text-align: left; color: var(--accent); background: #eaf3ee; }
 .rating-result small { color: var(--muted); }
 .research progress { width: 100%; accent-color: var(--accent); }
+.board-link { display: block; padding: 0.55rem; border-radius: 0.4rem; text-decoration: none; }
+.research-note { padding: 0.65rem 0.85rem; border-radius: 0.45rem; background: #eaf3ee; }
+.research-note h3 { margin-top: 0; }
+@media (max-width: 400px) {
+  .masthead nav { gap: 0.5rem; font-size: 0.86rem; }
+}
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; color: #e7f2eb; background: #14211d; --muted: #a9c0b6; --accent: #a2e1d2; --border: #38514a; }
+  .masthead, .search-panel, .panel { background: #202e29; }
+  .brand { color: #b6f1e1; }
+  button { color: #14211d; }
+  .metric, .rating-result, .research-note { background: #293e36; }
+  .error { color: #ffc2bb; }
+}

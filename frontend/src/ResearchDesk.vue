@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { get, send } from './api'
 import { labels } from './display'
 
@@ -9,6 +9,7 @@ type Batch = { id: string; total: number; finished: boolean; results: Result[] }
 type Group = { id: string; name: string; symbols: string[] }
 type Import = { symbols: string[]; invalid: string[]; available_symbols: string[]; duplicates: number; unsupported_links: number; limit: number }
 type Factor = { group: string; metric: string; weight: number; input: string | null; points: number | null; status: string; zero_point_at: string; full_points_at: string }
+type Explanation = { version: string; generator: string; assessment: string; highlights: Factor[]; cautions: Factor[]; unverified: string[] }
 type Evidence = { id: number; period: string | null; disclosed: string | null; source: string; revision: number; retrieved_utc: string }
 type Snapshot = Result & {
   rules_version: string; annual_period: string | null; valuation_date: string | null; confidence: string; industry: string | null
@@ -25,6 +26,13 @@ const statusText: Record<string, string> = {
 }
 const customLabels: Record<string, string> = { fcf_margin: '自由现金流率', historical_pe_percentile: '历史市盈率百分位' }
 
+const props = defineProps<{ snapshotId?: string }>()
+const guidance: Record<string, string> = {
+  independent_veto: '风险否决，优先核查相关证据。',
+  complete_evidence_first: '先补齐关键数据，再复评。',
+  research_candidate: '进入研究清单，复查估值与风险依据。',
+  monitor_key_factors: '持续跟踪，关注较弱指标的变化。',
+}
 const availableGroups = ref<Group[]>([])
 const selectedGroupId = ref('')
 const symbols = ref<string[]>([])
@@ -34,6 +42,7 @@ const groupName = ref('')
 const preview = ref<Import>()
 const batch = ref<Batch>()
 const details = ref<Snapshot>()
+const explanation = ref<Explanation>()
 const busy = ref(false)
 const batchRunning = ref(false)
 const active = ref(true)
@@ -124,8 +133,20 @@ async function start(selected: string[]) {
 }
 
 async function openSnapshot(id: string) {
-  await guarded(async () => { details.value = await get<Snapshot>('/ratings/' + encodeURIComponent(id)) })
+  explanation.value = undefined
+  await guarded(async () => {
+    const path = '/ratings/' + encodeURIComponent(id)
+    details.value = await get<Snapshot>(path)
+    await nextTick()
+    document.getElementById('score-title')?.scrollIntoView({ block: 'start' })
+    const readout = await get<Explanation>(path + '/explanation')
+    if (details.value?.id === id) explanation.value = readout
+  })
 }
+
+watch(() => props.snapshotId, (id) => {
+  if (id && /^[a-f0-9]{64}$/.test(id) && online.value) void openSnapshot(id)
+}, { immediate: true })
 
 function updateOnline() { online.value = navigator.onLine }
 onMounted(() => {
@@ -220,6 +241,13 @@ onBeforeUnmount(() => {
   <section v-if="details" class="panel research" aria-labelledby="score-title">
     <h2 id="score-title">{{ details.name || details.security }} · 评测详情</h2>
     <p>{{ details.as_of }} · {{ details.rules_version }} · {{ statusText[details.confidence] }}</p>
+    <div v-if="explanation" class="research-note">
+      <h3>研究简评</h3>
+      <p>{{ guidance[explanation.assessment] }}</p>
+      <p v-if="explanation.highlights.length">相对较强 {{ explanation.highlights.map(x => labels[x.metric] || customLabels[x.metric] || x.metric).join('、') }}</p>
+      <p v-if="explanation.cautions.length">优先核对 {{ explanation.cautions.map(x => labels[x.metric] || customLabels[x.metric] || x.metric).join('、') }}</p>
+      <small class="muted">{{ explanation.generator === 'local_model' ? '本地模型辅助' : '规则摘要' }} · {{ explanation.version }}</small>
+    </div>
     <p class="muted">财报期 {{ details.annual_period ?? '暂缺' }} · 行情日 {{ details.valuation_date ?? '暂缺' }}</p>
     <p v-for="risk in details.risks" :key="risk.code" class="error">{{ statusText[risk.code] || risk.code }}</p>
     <details open>

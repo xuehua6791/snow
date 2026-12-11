@@ -4,8 +4,12 @@ import { get, type Company, type MetricReport, type Observation, type Quality, t
 import { datasets, displayDate, displayValue, labels, states } from './display'
 
 const ResearchDesk = defineAsyncComponent(() => import('./ResearchDesk.vue'))
-const showResearch = ref(location.hash === '#research')
-function routeResearch() { showResearch.value = location.hash === '#research' }
+const DailyBoard = defineAsyncComponent(() => import('./DailyBoard.vue'))
+const pageHash = ref(location.hash)
+const showResearch = computed(() => pageHash.value === '#research' || pageHash.value.startsWith('#research/'))
+const showBoard = computed(() => pageHash.value === '#board')
+const activeSnapshot = computed(() => showResearch.value ? pageHash.value.split('/')[1] : undefined)
+function routeResearch() { pageHash.value = location.hash }
 window.addEventListener('hashchange', routeResearch)
 onBeforeUnmount(() => window.removeEventListener('hashchange', routeResearch))
 const PriceChart = defineAsyncComponent(() => import('./PriceChart.vue'))
@@ -113,12 +117,14 @@ onBeforeUnmount(() => {
 <template>
   <header class="masthead">
     <div class="shell"><a class="brand" href="#">价值罗盘</a>
-      <nav aria-label="研究导航"><a href="#" :aria-current="!showResearch ? 'page' : undefined">公司数据</a>
-        <a href="#research" :aria-current="showResearch ? 'page' : undefined">批量评测</a></nav>
+      <nav aria-label="研究导航"><a href="#" :aria-current="!showResearch && !showBoard ? 'page' : undefined">公司数据</a>
+        <a href="#research" :aria-current="showResearch ? 'page' : undefined">批量评测</a>
+        <a href="#board" :aria-current="showBoard ? 'page' : undefined">价值榜</a></nav>
     </div>
   </header>
   <main class="shell">
-    <ResearchDesk v-if="showResearch" />
+    <ResearchDesk v-if="showResearch" :snapshot-id="activeSnapshot" />
+    <DailyBoard v-else-if="showBoard" />
     <template v-else>
     <section class="search-panel">
       <h1>企业数据验证</h1>

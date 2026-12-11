@@ -3,8 +3,10 @@ from datetime import date
 from uuid import uuid4
 
 from app.api.routes import Database, registered
+from app.core.config import settings
 from app.core.normalize import security_id, utc_now
 from app.models import Observation, RatingBatch, RatingRecord, Security
+from app.services.explanations import explain
 from app.services.ratings import build_snapshot, local_date, save_snapshot
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -130,3 +132,11 @@ def run_batch(batch_id: str, session: Database, count: int = Query(10, ge=1, le=
     batch.results = results
     session.commit()
     return batch_response(batch)
+
+
+@router.get("/ratings/{snapshot_id}/explanation")
+def get_explanation(snapshot_id: str, session: Database):
+    record = session.get(RatingRecord, snapshot_id)
+    if record is None:
+        raise HTTPException(404, "评测快照不存在")
+    return explain(record.payload, settings().local_model)
