@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import { get, type Company, type MetricReport, type Observation, type Quality, type Security, type Update } from './api'
+import { androidOffline } from './androidArchive'
 import { datasets, displayDate, displayValue, labels, states } from './display'
 
 const ResearchDesk = defineAsyncComponent(() => import('./ResearchDesk.vue'))
@@ -8,6 +9,13 @@ const DailyBoard = defineAsyncComponent(() => import('./DailyBoard.vue'))
 const pageHash = ref(location.hash)
 const showResearch = computed(() => pageHash.value === '#research' || pageHash.value.startsWith('#research/'))
 const showBoard = computed(() => pageHash.value === '#board')
+const archiveDate = ref<string | null>()
+onMounted(async () => {
+  if (androidOffline) {
+    try { archiveDate.value = (await get<{ quote_trade_day: string | null }>('/offline/catalog')).quote_trade_day }
+    catch { archiveDate.value = null }
+  }
+})
 const activeSnapshot = computed(() => showResearch.value ? pageHash.value.split('/')[1] : undefined)
 function routeResearch() { pageHash.value = location.hash }
 window.addEventListener('hashchange', routeResearch)
@@ -118,16 +126,17 @@ onBeforeUnmount(() => {
   <header class="masthead">
     <div class="shell"><a class="brand" href="#">价值罗盘</a>
       <nav aria-label="研究导航"><a href="#" :aria-current="!showResearch && !showBoard ? 'page' : undefined">公司数据</a>
-        <a href="#research" :aria-current="showResearch ? 'page' : undefined">批量评测</a>
+        <a href="#research" :aria-current="showResearch ? 'page' : undefined">{{ androidOffline ? '已存评测' : '批量评测' }}</a>
         <a href="#board" :aria-current="showBoard ? 'page' : undefined">价值榜</a></nav>
     </div>
   </header>
   <main class="shell">
+    <p v-if="androidOffline" class="muted offline-meta" role="status">离线档案<span v-if="archiveDate"> · 行情日 {{ archiveDate }}</span></p>
     <ResearchDesk v-if="showResearch" :snapshot-id="activeSnapshot" />
     <DailyBoard v-else-if="showBoard" />
     <template v-else>
     <section class="search-panel">
-      <h1>企业数据验证</h1>
+      <h1>{{ androidOffline ? "公司数据" : "企业数据验证" }}</h1>
       <form role="search" @submit.prevent="search">
         <label for="query">证券代码或企业名称</label>
         <div class="search-row">

@@ -55,6 +55,21 @@ npm --prefix frontend run build
 
 继续开发时先读 [AGENTS](AGENTS.md)、[项目状态](docs/PROJECT_STATE.md) 和 [架构](docs/ARCHITECTURE.md)。V0.2 接续条件见 [评级设计](docs/RATING_DESIGN.md)。
 
+## Android 离线安装包
+
+在 Android 8.0 或更新的手机安装签名 APK，从桌面点「价值罗盘」。应用内可以搜索随包收录的公司、查看财报与已存评测，以及查阅指定交易日的市场 PE 观察。导入分组、发起评测和更新行情仍通过有后端的研究工作台进行。
+
+在 Linux 使用 JDK 21、Android SDK Platform 35 和 Build Tools 35.0.0 打包。先准备已迁移且有真实研究记录的本地数据库、别名为 `valuecompass` 的签名密钥和密码文件。设置 `JAVA_HOME`、`ANDROID_HOME`、`VC_ANDROID_KEYSTORE` 和 `VC_ANDROID_KEYSTORE_PASSWORD_FILE`。从仓库根目录运行以下命令，替换示例中的本地输出路径。
+
+```bash
+npm --prefix frontend ci
+npm --prefix frontend run build -- --target chrome79
+uv run --locked python scripts/export-android-snapshot.py /tmp/valuecompass/snapshot.json
+./mobile/android/build.sh /tmp/valuecompass/snapshot.json /tmp/valuecompass/ValueCompass-Android.apk
+```
+
+升级需使用原签名身份并提高版本号。将密钥与密码保存在 Git 工作树之外。打包范围与验证记录见 [Android 验证报告](reports/ANDROID_OFFLINE.md)。
+
 ## 研究工作台与手机入口
 
 当前开发候选在 `codex/valuecompass-build`，可用 `git clone --branch codex/valuecompass-build https://github.com/xuehua6791/snow.git` 获取。提交及阶段限制见 [项目状态](docs/PROJECT_STATE.md)。

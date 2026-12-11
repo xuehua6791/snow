@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { get } from './api'
+import { androidOffline } from './androidArchive'
 import { displayValue } from './display'
 
 type Entry = { rank: number; snapshot_id: string; security: string; name: string | null; industry: string | null; overall: number; valuation_date: string }
@@ -153,7 +154,7 @@ onMounted(async () => {
       </ol>
     </details>
   </section>
-  <section class="panel research">
+  <section v-if="!androidOffline" class="panel research">
     <h2>历史验证</h2>
     <details>
       <summary>查询回放区间</summary>

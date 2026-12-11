@@ -1,3 +1,5 @@
+import { androidOffline, archived } from './androidArchive'
+
 export interface Security {
   id: string
   code: string
@@ -65,6 +67,7 @@ export interface Quality {
 }
 
 export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  if (androidOffline) return archived<T>(path, signal)
   const response = await fetch('/api/v1' + path, { signal })
   const body = await response.json()
   if (!response.ok) throw new Error(body.error?.message ?? '请求失败')
@@ -72,6 +75,7 @@ export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
 }
 
 export async function send<T>(path: string, data?: unknown, method = 'POST'): Promise<T> {
+  if (androidOffline) throw new Error('安卓离线版仅查看已归档的评测。')
   const response = await fetch('/api/v1' + path, {
     method,
     headers: { 'Content-Type': 'application/json' },
