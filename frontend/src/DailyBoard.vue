@@ -6,7 +6,8 @@ import { displayValue } from './display'
 type Entry = { rank: number; snapshot_id: string; security: string; name: string | null; industry: string | null; overall: number; valuation_date: string }
 type Board = {
   id: string; as_of: string; universe_size: number; researched: number; eligible: number
-  excluded: Record<string, number>; entries: Entry[]; coverage: number; market_dates: string[]; published: boolean
+  excluded: Record<string, number>; entries: Entry[]; coverage: number; scored_coverage?: number
+  market_dates: string[]; published: boolean
 }
 type Candidate = { security: string; name: string | null; industry: string | null; disclosed: string; peer_percentile: number | null; peer_count: number | null }
 type Screen = { period: string; universe_size: number; covered: number; qualified: number; candidates: Candidate[] }
@@ -88,7 +89,9 @@ onMounted(async () => {
           <div><dt>评测日期</dt><dd>{{ displayed.as_of }}</dd></div>
           <div><dt>行情日期</dt><dd>{{ displayed.market_dates.join('、') || '暂缺' }}</dd></div>
           <div><dt>已核验范围</dt><dd>{{ displayed.researched }} / {{ displayed.universe_size }} 只</dd></div>
-          <div><dt>候选数量</dt><dd>{{ displayed.eligible }} 只</dd></div>
+          <div><dt>达到详细评分条件</dt><dd>{{ displayed.eligible }} 只
+            <span v-if="displayed.scored_coverage != null">（{{ (displayed.scored_coverage * 100).toFixed(2) }}%）</span>
+          </dd></div>
         </dl>
         <div class="research-form">
           <label for="board-industry">行业</label>

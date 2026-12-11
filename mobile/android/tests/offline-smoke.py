@@ -47,7 +47,7 @@ def main():
     if filter_control["text"] != "筛选 · 全市场":
         tap(filter_control)
         tap(find("重置", kind="android.widget.Button"))
-    find("2316 只有可比研究分")
+    find("2537 只有可比研究分")
     find("行情日", "2026-12-11")
     first = find("1  新疆冠农", "100.0 分")
     assert "PE" not in first["content-desc"]
@@ -64,8 +64,8 @@ def main():
     tap(find("科创板"))
     tap(find("北交所"))
     tap(find("应用"))
-    find("暂无可比研究分")
-    find("BJ.920", "未评分")
+    find("符合条件 203 只")
+    find("BJ.920", "分")
 
     tap(find("筛选 ·"))
     tap(find("北交所"))

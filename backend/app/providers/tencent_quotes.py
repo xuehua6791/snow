@@ -22,6 +22,13 @@ FIELDS = {"code": 2, "price_yuan": 3, "timestamp_shanghai": 30, "market_cap_100m
 MAX_BATCH = 80
 MARKET_CLOSE = clock_time(15)
 POST_CLOSE = clock_time(17)
+# Tencent stamps its finalized feed after the exchange close, using different
+# publication windows for Beijing and for Shanghai/Shenzhen.
+CLOSING_FEED_WINDOWS = {
+    "SH": (clock_time(16, 10), clock_time(16, 20)),
+    "SZ": (clock_time(16, 10), clock_time(16, 20)),
+    "BJ": (clock_time(15, 30), clock_time(15, 35)),
+}
 
 
 @dataclass(frozen=True)
@@ -36,6 +43,13 @@ class Quote:
 
 def feed_symbol(identity: str) -> str:
     return identity.replace(".", "").lower()
+
+
+def closing_feed_time(identity: str, stamp: clock_time) -> bool:
+    exchange_window = CLOSING_FEED_WINDOWS.get(identity[:2])
+    return MARKET_CLOSE <= stamp <= clock_time(15, 5) or (
+        exchange_window is not None and exchange_window[0] <= stamp <= exchange_window[1]
+    )
 
 
 def parse_response(
@@ -77,7 +91,7 @@ def parse_response(
             parsed[identity] = None
             continue
         if mode == "close":
-            if observed_local.time() < POST_CLOSE or not MARKET_CLOSE <= stamp.time() <= clock_time(15, 5):
+            if observed_local.time() < POST_CLOSE or not closing_feed_time(identity, stamp.time()):
                 rejected["not_closing_snapshot"] += 1
                 parsed[identity] = None
                 continue

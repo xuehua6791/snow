@@ -207,6 +207,7 @@ def capture(
         "finished_utc": utc_now().isoformat(),
         "earliest_quote_shanghai": first.isoformat() if first else None,
         "latest_quote_shanghai": last.isoformat() if last else None,
+        "accepted_by_exchange": dict(Counter(row.security[:2] for row in accepted)),
     }
     return save_capture(engine, day, mode, scope, accepted, summary)
 

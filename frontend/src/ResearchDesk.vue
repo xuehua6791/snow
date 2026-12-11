@@ -7,7 +7,7 @@ type Score = { score: number | null; coverage: number }
 type Result = { security: string; name?: string | null; id?: string; status: string; overall?: number | null; groups?: {quality: Score; valuation: Score} }
 type Batch = { id: string; total: number; finished: boolean; results: Result[] }
 type Group = { id: string; name: string; symbols: string[] }
-type Import = { symbols: string[]; invalid: string[]; available_symbols: string[]; duplicates: number; unsupported_links: number; limit: number }
+type Import = { symbols: string[]; invalid: string[]; available_symbols: string[]; duplicates: number; unsupported_links: number; limit: number; source?: string; group_name?: string; source_count?: number; skipped_count?: number }
 type Factor = { group: string; metric: string; weight: number; input: string | null; points: number | null; status: string; zero_point_at: string; full_points_at: string }
 type Explanation = { version: string; generator: string; assessment: string; highlights: Factor[]; cautions: Factor[]; unverified: string[] }
 type Evidence = { id: number; period: string | null; disclosed: string | null; source: string; revision: number; retrieved_utc: string }
@@ -87,6 +87,7 @@ async function prepare() {
   preview.value = undefined
   try { await guarded(async () => {
     preview.value = await send<Import>('/watchlists/preview', { content: contents.value })
+    if (preview.value.group_name && !groupName.value.trim()) groupName.value = preview.value.group_name
   }) } finally { busy.value = false }
 }
 
@@ -175,16 +176,17 @@ onBeforeUnmount(() => {
     <details>
       <summary>导入股票分组</summary>
       <form @submit.prevent="prepare" class="research-form">
-        <label for="stock-list">股票代码或 CSV 内容</label>
+        <label for="stock-list">同花顺分组分享链接、股票代码或 CSV</label>
         <textarea id="stock-list" v-model="contents" rows="4" maxlength="160000" required
-          placeholder="每行一个代码，或粘贴 CSV。"></textarea>
+          placeholder="粘贴完整分享链接（含 # 后参数），或粘贴证券代码。"></textarea>
         <input aria-label="选择 CSV 文件" type="file" accept=".csv,.txt,text/csv,text/plain" @change="getFile" />
         <button :disabled="busy || !online" type="submit">预览导入</button>
       </form>
       <div v-if="preview" class="import-preview" role="status">
         <p>识别 {{ preview.symbols.length }} 只，本地有数据 {{ preview.available_symbols.length }} 只，去重 {{ preview.duplicates }} 只。</p>
         <p v-if="preview.invalid.length">未识别的代码 {{ preview.invalid.slice(0, 20).join('、') }}</p>
-        <p v-if="preview.unsupported_links">暂无法读取分享链接，请粘贴分组里的代码或导入 CSV。</p>
+        <p v-if="preview.source === 'ths_share'">同花顺分享 {{ preview.source_count }} 项 · 跳过非 A 股或不匹配代码 {{ preview.skipped_count }} 项</p>
+        <p v-if="preview.unsupported_links">该链接格式不支持。可粘贴同花顺公开分组链接、代码或 CSV。</p>
         <p v-if="preview.symbols.length > preview.limit">每组最多 {{ preview.limit }} 只，请分批导入。</p>
         <form v-else-if="preview.symbols.length" @submit.prevent="saveGroup" class="research-form">
           <div class="symbols">{{ preview.symbols.join(' · ') }}</div>

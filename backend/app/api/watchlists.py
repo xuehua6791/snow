@@ -3,6 +3,8 @@ from uuid import uuid4
 from app.api.routes import Database
 from app.core.normalize import security_id, utc_now
 from app.models import Security, Watchlist
+from app.providers.base import FetchError
+from app.providers.ths_share import ShareUnavailable, fetch_share, share_id
 from app.services.watchlists import parse_import
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -26,7 +28,13 @@ def present(row: Watchlist) -> dict:
 
 @router.post("/preview")
 def preview_import(source: ImportSource, session: Database):
-    result = parse_import(source.content)
+    try:
+        identity = share_id(source.content)
+        result = fetch_share(identity) if identity else parse_import(source.content)
+    except (ValueError, ShareUnavailable) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except FetchError as exc:
+        raise HTTPException(502, str(exc)) from exc
     symbols = result["symbols"][:500]
     rows = session.scalars(select(Security.id).where(Security.id.in_(symbols)))
     result["available_symbols"] = sorted(rows)

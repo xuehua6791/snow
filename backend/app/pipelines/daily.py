@@ -11,7 +11,7 @@ from uuid import uuid4
 from app.core.config import settings
 from app.core.db import make_engine
 from app.core.normalize import parse_date, utc_now
-from app.models import DailyRun, FetchRun, Observation, QuoteCapture, Security, Watchlist
+from app.models import DailyRun, FetchRun, Observation, QuoteCapture, QuoteCaptureItem, Security, Watchlist
 from app.pipelines.breadth import refresh_profit
 from app.pipelines.ingest import ingest_call
 from app.pipelines.market import refresh_screen, refresh_universe
@@ -31,6 +31,7 @@ log = logging.getLogger(__name__)
 CALENDAR = Call("calendar", "新浪财经", "calendar_trade_date_hist_sina", {})
 POST_CLOSE = clock_time(17)
 LEASE = timedelta(minutes=20)
+RETRY_DELAYS = (timedelta(minutes=15), timedelta(minutes=45))
 
 
 def trade_days(provider: AKShareProvider) -> set[date]:
@@ -98,6 +99,45 @@ def mark(engine: Engine, day: date, token: str, state: str, result: dict) -> boo
             .values(state=state, touched_utc=utc_now(), result=result)
         )
         return touched.rowcount == 1
+
+
+def scheduled_retry(state: str, attempts: int, touched: datetime, now: datetime) -> bool:
+    if state == "pending":
+        return True
+    if attempts > len(RETRY_DELAYS) or state == "published":
+        return False
+    if state == "running":
+        return now - touched >= LEASE
+    return state in {"failed", "partial"} and now - touched >= RETRY_DELAYS[max(attempts - 1, 0)]
+
+
+def due(engine: Engine, day: date) -> bool:
+    with Session(engine) as session:
+        row = session.get(DailyRun, day.isoformat())
+        return row is None or scheduled_retry(row.state, row.attempts, row.touched_utc, utc_now())
+
+
+def complete_close(session: Session, day: date, members: set[str]) -> dict | None:
+    rows = session.scalars(
+        select(QuoteCapture)
+        .where(
+            QuoteCapture.trade_day == day,
+            QuoteCapture.mode == "close",
+            QuoteCapture.scope == "universe",
+        )
+        .order_by(QuoteCapture.finished_utc.desc())
+        .limit(6)
+    )
+    for row in rows:
+        summary = row.payload
+        if summary.get("linked") != len(members) or summary.get("requested") != len(members):
+            continue
+        identities = set(
+            session.scalars(select(QuoteCaptureItem.security_id).where(QuoteCaptureItem.capture_id == row.id))
+        )
+        if identities == members:
+            return summary
+    return None
 
 
 def normal_reporting_period(day: date) -> date:
@@ -180,6 +220,16 @@ def refresh_security(engine: Engine, provider: AKShareProvider, identity: str, d
                 .group_by(FetchRun.dataset)
             ).all()
         )
+        same_day_pe = session.scalar(
+            select(Observation.id)
+            .where(
+                Observation.security_id == identity,
+                Observation.dataset == "valuation",
+                Observation.natural_key == f"{day}:pe_ttm",
+                Observation.quality == "validated",
+            )
+            .limit(1)
+        )
     for call in calls(identity, start, day, day - timedelta(days=30), day):
         if call.dataset not in only or call.variant == "pb":
             continue
@@ -189,7 +239,10 @@ def refresh_security(engine: Engine, provider: AKShareProvider, identity: str, d
             recent is not None and utc_now() - recent < timedelta(days=window)
         ):
             continue
-        event = ingest_call(engine, provider, identity, call, start, day, False)
+        if call.variant == "pe_ttm" and same_day_pe is not None:
+            continue
+        refresh = call.variant == "pe_ttm" and day == local_date()
+        event = ingest_call(engine, provider, identity, call, start, day, refresh)
         flow.append({"dataset": call.dataset, "status": event["status"], "message": event["message"]})
     return flow
 
@@ -216,7 +269,12 @@ def run(engine: Engine, provider: AKShareProvider, day: date, budget: int, force
             except (FetchError, ValueError) as exc:
                 report["failures"].append({"dataset": "profit_archive", "message": type(exc).__name__})
             try:
-                quote_run = capture(engine, settings(), day, "close")
+                with Session(engine) as session:
+                    quote_run = complete_close(session, day, member_ids)
+                if quote_run is None:
+                    quote_run = capture(engine, settings(), day, "close")
+                else:
+                    report["reused_close_capture"] = True
                 report["quote_capture"] = {key: quote_run[key] for key in ("id", "requested", "accepted")}
                 if quote_run["accepted"]:
                     try:
@@ -250,6 +308,7 @@ def run(engine: Engine, provider: AKShareProvider, day: date, budget: int, force
                 {
                     "board_id": entry.id,
                     "coverage": entry.payload["coverage"],
+                    "scored_coverage": entry.payload["scored_coverage"],
                     "eligible": entry.payload["eligible"],
                 }
             )
@@ -274,7 +333,6 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO)
     engine = make_engine(settings())
     provider = AKShareProvider(settings())
-    attempted = None
     try:
         while True:
             try:
@@ -283,10 +341,9 @@ def main() -> int:
                 if args.date and (not latest or args.date > latest or args.date not in days):
                     parser.error("指定日期需为交易日，且已过上海时间 17:00")
                 selected = args.date or latest
-                if selected and selected != attempted:
+                if selected and (not args.watch or due(engine, selected)):
                     result = run(engine, provider, selected, args.budget, args.force)
                     print(json.dumps(result, ensure_ascii=True), flush=True)
-                    attempted = selected
                     if not args.watch:
                         return int(result["state"] == "failed")
                 elif not args.watch:

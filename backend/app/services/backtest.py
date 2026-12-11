@@ -41,6 +41,9 @@ def saved_boards(session: Session, start: date, end: date) -> list[MarketBoard]:
     )
     result = {}
     for board in available:
+        next_midnight = observed_cutoff(board.as_of + timedelta(days=1))
+        if board.created_utc >= next_midnight:
+            continue
         result.setdefault(board.as_of, board)
     return list(result.values())
 

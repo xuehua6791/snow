@@ -60,6 +60,7 @@ public final class MainActivity extends Activity {
     private String serverUrl = "";
     private String serverToken = "";
     private boolean ratingInProgress;
+    private GroupsScreen groups;
     private String tradeDate;
     private LinearLayout body;
     private Runnable back;
@@ -72,6 +73,7 @@ public final class MainActivity extends Activity {
         getWindow().setNavigationBarColor(NAVY);
         boardScopes.addAll(getPreferences(MODE_PRIVATE).getStringSet("boardScopes", new HashSet<>()));
         stOnly = getPreferences(MODE_PRIVATE).getBoolean("stOnly", false);
+        groups = new GroupsScreen(this, getPreferences(MODE_PRIVATE));
         try { liveResults = new JSONObject(getPreferences(MODE_PRIVATE).getString("ratings", "{}")); }
         catch (org.json.JSONException ignored) { liveResults = new JSONObject(); }
         layout("正在读取离线档案");
@@ -156,6 +158,7 @@ public final class MainActivity extends Activity {
             nav.setGravity(Gravity.CENTER_VERTICAL);
             nav.addView(tabButton("价值榜", "board", this::showBoard), navWidth());
             nav.addView(tabButton("公司数据", "companies", this::showCompanies), navWidth());
+            nav.addView(tabButton("分组", "groups", groups::show), navWidth());
             nav.addView(tabButton("已存评测", "ratings", this::showRatings), navWidth());
             header.addView(nav);
         }
@@ -398,7 +401,7 @@ public final class MainActivity extends Activity {
         }, "valuecompass-directory").start();
     }
 
-    private void connectionSettings() {
+    void connectionSettings() {
         LinearLayout form = column();
         form.setPadding(dp(24), dp(4), dp(24), dp(6));
         form.addView(text("输入你自己的 HTTPS 研究服务地址及配对密钥。", 15, MUTED, false));
@@ -427,6 +430,7 @@ public final class MainActivity extends Activity {
                 serverToken = secret;
                 dialog.dismiss();
                 if (back != null) back.run();
+                else if ("groups".equals(tab)) groups.show();
                 else showCompanies();
             } catch (IllegalArgumentException problem) {
                 address.setError("请输入 HTTPS 服务地址，不含路径");
@@ -490,7 +494,11 @@ public final class MainActivity extends Activity {
     }
 
     private void showQuickRating(JSONObject company, JSONObject row) {
-        back = () -> showCompany(company);
+        showQuickRating(company, row, () -> showCompany(company));
+    }
+
+    private void showQuickRating(JSONObject company, JSONObject row, Runnable previous) {
+        back = previous;
         layout(value(company, "name") + " · 快照初评");
         note("行情日 " + tradeDate + " · 同行业比较");
         line("快照研究分", value(row, "score") + " 分");
@@ -578,12 +586,58 @@ public final class MainActivity extends Activity {
         }
     }
 
+    LinearLayout groupsPage(String title, Runnable previous) {
+        tab = "groups";
+        back = previous;
+        layout(title);
+        return body;
+    }
+
+    boolean isCurrent(LinearLayout page) {
+        return !isDestroyed() && !isFinishing() && body == page;
+    }
+
+    String researchUrl() { return serverUrl; }
+
+    String researchToken() { return serverToken; }
+
+    String companyName(String code) {
+        JSONObject company = directory.get(code);
+        return company == null ? code : value(company, "name") + " · " + code;
+    }
+
+    double researchScore(String code) {
+        JSONObject row = marketRows.get(code);
+        return row == null ? -1 : row.optDouble("score", -1);
+    }
+
+    void openGroupSecurity(String code, Runnable previous) {
+        JSONObject company = directory.get(code);
+        JSONObject row = marketRows.get(code);
+        if (company != null && row != null) {
+            showQuickRating(company, row, previous);
+        } else {
+            groupsPage(companyName(code), previous);
+            note("当前快照缺少可比研究分。");
+        }
+    }
+
+    void showRemoteGroupRating(String title, JSONObject outcome, Runnable previous) {
+        groupsPage(title + " · 评测详情", previous);
+        renderRating(outcome.optJSONObject("rating"), outcome.optJSONObject("explanation"), null);
+    }
+
     private void showRating(JSONObject company, Runnable previous) {
         back = previous;
         layout(value(company, "name") + " · 评测详情");
         String path = "/ratings/" + value(company, "rating_id");
         JSONObject live = liveResults.optJSONObject(value(company, "id"));
         JSONObject rating = live == null ? endpoints.optJSONObject(path) : live.optJSONObject("rating");
+        JSONObject summary = live == null ? endpoints.optJSONObject(path + "/explanation") : live.optJSONObject("explanation");
+        renderRating(rating, summary, live == null ? null : live.optJSONArray("acquisitions"));
+    }
+
+    private void renderRating(JSONObject rating, JSONObject summary, JSONArray acquisitions) {
         if (rating == null) return;
         note("评测日期 " + value(rating, "as_of") + " · 规则 " + value(rating, "rules_version"));
         line("综合分", value(rating, "overall"));
@@ -591,15 +645,14 @@ public final class MainActivity extends Activity {
         JSONObject groups = rating.optJSONObject("groups");
         line("企业质量", score(groups, "quality"));
         line("股票估值", score(groups, "valuation"));
-        JSONObject summary = live == null ? endpoints.optJSONObject(path + "/explanation") : live.optJSONObject("explanation");
         section("研究简评");
         if (summary != null) note(label(value(summary, "assessment")));
         for (JSONObject risk : objects(rating.optJSONArray("risks"))) {
             note("风险提示：" + label(value(risk, "code")));
         }
-        if (live != null) {
+        if (acquisitions != null) {
             section("数据获取");
-            for (JSONObject acquisition : objects(live.optJSONArray("acquisitions"))) {
+            for (JSONObject acquisition : objects(acquisitions)) {
                 line(label(value(acquisition, "dataset")), label(value(acquisition, "status"))
                     + " · " + value(acquisition, "rows") + " 条");
             }
@@ -678,7 +731,7 @@ public final class MainActivity extends Activity {
         return view;
     }
 
-    private void note(String value) { body.addView(text(value, 14, MUTED, false)); }
+    void note(String value) { body.addView(text(value, 14, MUTED, false)); }
 
     private void line(String name, String value) { body.addView(text(name + "  " + value, 16, INK, false)); }
 
@@ -740,7 +793,7 @@ public final class MainActivity extends Activity {
         target.addView(row, rowSpacing());
     }
 
-    private Button action(LinearLayout target, String title, Runnable click) {
+    Button action(LinearLayout target, String title, Runnable click) {
         Button button = new Button(this, null, android.R.attr.borderlessButtonStyle);
         button.setBackground(new android.graphics.drawable.RippleDrawable(
             android.content.res.ColorStateList.valueOf(0x22006d64), card(), null));

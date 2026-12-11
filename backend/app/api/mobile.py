@@ -2,6 +2,7 @@ from datetime import date, timedelta
 from secrets import compare_digest
 from typing import Annotated
 
+from app.api.ratings import get_batch, get_snapshot, new_batch, run_batch
 from app.api.routes import Database, registered
 from app.core.normalize import security_id
 from app.pipelines.ingest import ingest_call
@@ -101,3 +102,19 @@ def rate(symbol: str, request: Request, session: Database):
         }
     finally:
         lock.release()
+
+
+@router.get("/rating-details/{snapshot_id}", dependencies=[Depends(authorize)])
+def rating_details(snapshot_id: str, session: Database):
+    rating = get_snapshot(snapshot_id, session)
+    return {"rating": rating, "explanation": template(rating)}
+
+
+for path, endpoint, method, status in (
+    ("/rating-batches", new_batch, "POST", 201),
+    ("/rating-batches/{batch_id}", get_batch, "GET", 200),
+    ("/rating-batches/{batch_id}/run", run_batch, "POST", 200),
+):
+    router.add_api_route(
+        path, endpoint, methods=[method], status_code=status, dependencies=[Depends(authorize)]
+    )

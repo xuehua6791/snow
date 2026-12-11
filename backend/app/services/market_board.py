@@ -157,6 +157,7 @@ def make_board(
             | {"rank": position, "snapshot_id": identity}
         )
     coverage = Decimal(researched) / len(members) if members else Decimal(0)
+    scored_coverage = Decimal(len(ranked)) / len(members) if members else Decimal(0)
     market_days = sorted({item["valuation_date"] for item in entries if item["valuation_date"]})
     rules, _ = configured_rules()
     universe_day = (
@@ -173,6 +174,7 @@ def make_board(
         "universe_observed_utc": universe.observed_utc.isoformat() if universe else None,
         "universe_size": len(members),
         "coverage": float(coverage),
+        "scored_coverage": float(scored_coverage),
         "researched": researched,
         "eligible": len(ranked),
         "excluded": dict(reasons),
@@ -182,7 +184,7 @@ def make_board(
         "published": market_day is not None
         and universe_day == market_day
         and bool(entries)
-        and coverage >= minimum_coverage,
+        and scored_coverage >= minimum_coverage,
     }
     digest = hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
     insert_identity(

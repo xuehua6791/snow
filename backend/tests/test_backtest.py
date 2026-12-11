@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -30,3 +30,11 @@ def test_backtest_uses_later_execution_and_cannot_drop_unpriced_holdings(monkeyp
     prices["fixture"].pop(end)
     result = backtest.replay(None, signal, end, 1, "reference", 0)
     assert result["status"] == "unpriced_holdings" and "total_return" not in result
+
+
+def test_historical_replay_excludes_later_recreated_boards():
+    signal = date(2026, 12, 11)
+    live = SimpleNamespace(as_of=signal, created_utc=datetime(2026, 12, 11, 15, 59))
+    late = SimpleNamespace(as_of=signal, created_utc=datetime(2026, 12, 11, 16))
+    session = SimpleNamespace(scalars=lambda _: [late, live])
+    assert backtest.saved_boards(session, signal, date(2026, 12, 12)) == [live]

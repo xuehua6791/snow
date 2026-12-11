@@ -10,6 +10,8 @@ from app.core.normalize import utc_now
 from app.models import QuoteCapture
 from app.providers.akshare import AKShareProvider
 from app.providers.base import Call
+from app.providers.eastmoney_bj import SOURCE as BJ_SOURCE
+from app.providers.eastmoney_bj import profit_rows
 from app.services.breadth import archives_at, build_pe_board, prepare_profit, required_periods, store_profit
 from app.services.ratings import local_date
 from sqlalchemy import Engine, select
@@ -28,38 +30,44 @@ def refresh_profit(
     stored = []
     now = utc_now()
     with Session(engine) as session:
-        current = {row.period: row.observed_utc for row in archives_at(session, period, now)}
+        current = {row.period: row for row in archives_at(session, period, now)}
     for required in required_periods(period):
-        if skip_fresh and required in current and now - current[required] < timedelta(days=7):
+        prior = current.get(required)
+        fresh = prior and now - prior.observed_utc < timedelta(days=7)
+        if skip_fresh and not refresh and fresh and BJ_SOURCE in prior.source:
             continue
-        response = provider.fetch(
-            Call(
-                "profit",
-                "东方财富",
-                "stock_lrb_em",
-                {
-                    "date": required.strftime("%Y%m%d"),
-                },
-            ),
-            refresh=refresh,
-        )
-        entries, rejected = prepare_profit(required, response.rows)
+        if skip_fresh and not refresh and fresh:
+            entries = {
+                key: value for key, value in prior.payload["entries"].items() if not key.startswith("BJ.")
+            }
+            rejected = dict(prior.payload["rejected"])
+            source = prior.source.split("+")[0]
+            observed = prior.observed_utc
+        else:
+            response = provider.fetch(
+                Call("profit", "东方财富", "stock_lrb_em", {"date": required.strftime("%Y%m%d")}),
+                refresh=refresh,
+            )
+            entries, rejected = prepare_profit(required, response.rows)
+            source = f"akshare:stock_lrb_em@{response.version}"
+            observed = response.retrieved_at
         if not entries:
-            raise ValueError("没有可核验的归母净利润记录")
+            raise ValueError("没有可核验的沪深归母净利润记录")
+        bj, excluded = prepare_profit(required, profit_rows(required, config.http_timeout))
+        if not bj or any(not symbol.startswith("BJ.") for symbol in bj):
+            raise ValueError("没有可核验的北交所归母净利润记录")
+        entries.update(bj)
+        rejected.update({f"bj_{key}": value for key, value in excluded.items()})
         with Session(engine) as session, session.begin():
             row = store_profit(
-                session,
-                required,
-                response.retrieved_at,
-                f"akshare:stock_lrb_em@{response.version}",
-                entries,
-                rejected,
+                session, required, max(observed, utc_now()), source + "+" + BJ_SOURCE, entries, rejected
             )
             stored.append(
                 {
                     "id": row.id,
                     "period": required.isoformat(),
                     "accepted": len(entries),
+                    "beijing": len(bj),
                     "rejected": dict(rejected),
                 }
             )

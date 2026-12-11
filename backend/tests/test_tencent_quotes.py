@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from app.providers.tencent_quotes import parse_response
+from app.providers.tencent_quotes import closing_feed_time, parse_response
 
 DAY = date(2026, 12, 11)
 SYMBOL = "SZ.000786"
@@ -52,3 +52,13 @@ def test_wrong_security_rejects_row_and_duplicates_are_ambiguous():
     assert not rows and reasons == {"invalid_fields": 1}
     rows, reasons = parse_response(message("20261211094406") * 2, [SYMBOL], DAY, as_at, "intraday")
     assert not rows and reasons == {"duplicate_security": 1}
+
+
+def test_close_feed_accepts_verified_exchange_publication_windows():
+    observed = datetime(2026, 12, 11, 13, 55)
+    rows, rejected = parse_response(message("20261211161500"), [SYMBOL], DAY, observed, "close")
+    assert len(rows) == 1 and not rejected
+    assert closing_feed_time("BJ.920002", datetime.strptime("15:32:32", "%H:%M:%S").time())
+    assert not closing_feed_time("BJ.920002", datetime.strptime("16:15:00", "%H:%M:%S").time())
+    rows, reasons = parse_response(message("20261211153000"), [SYMBOL], DAY, observed, "close")
+    assert not rows and reasons == {"not_closing_snapshot": 1}
