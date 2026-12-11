@@ -1,8 +1,8 @@
 from app.api.routes import Database
-from app.models import DailyRun
+from app.models import DailyRun, MarketPEBoard, QuoteCapture
 from app.services.candidate_screen import latest_screen, ranked_candidates
 from app.services.market_board import latest_board, universe_at
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 from sqlalchemy import select
 
 router = APIRouter(prefix="/api/v1")
@@ -50,4 +50,51 @@ def market_screen(session: Database, limit: int = Query(30, ge=1, le=100)):
         "id": row.id,
         "qualified": len(info["candidates"]),
         "candidates": ranked_candidates(info["candidates"])[:limit],
+    }
+
+
+@router.get("/market-quotes/status")
+def quote_status(session: Database):
+    result = {}
+    for mode in ("intraday", "close"):
+        entry = session.scalar(
+            select(QuoteCapture)
+            .where(
+                QuoteCapture.mode == mode,
+                QuoteCapture.scope == "universe",
+            )
+            .order_by(QuoteCapture.finished_utc.desc(), QuoteCapture.id.desc())
+            .limit(1)
+        )
+        result[mode] = entry.payload if entry else None
+    return result
+
+
+@router.get("/market-pe")
+def market_pe(session: Database, limit: int = Query(30, ge=1, le=100)):
+    board = session.scalar(
+        select(MarketPEBoard)
+        .join(
+            QuoteCapture,
+            QuoteCapture.id == MarketPEBoard.capture_id,
+        )
+        .order_by(
+            QuoteCapture.trade_day.desc(), QuoteCapture.finished_utc.desc(), MarketPEBoard.created_utc.desc()
+        )
+        .limit(1)
+    )
+    if board is None:
+        return None
+    return {"id": board.id, **board.payload, "entries": board.payload["entries"][:limit]}
+
+
+@router.get("/operations/status")
+def operations_status(request: Request, session: Database):
+    worker = request.app.state.daily_worker
+    daily = session.scalar(select(DailyRun).order_by(DailyRun.id.desc()).limit(1))
+    return {
+        "worker": worker.state,
+        "enabled": worker.config.run_daily_worker,
+        "last_day": daily.id if daily else None,
+        "last_state": daily.state if daily else None,
     }

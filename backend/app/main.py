@@ -1,6 +1,7 @@
+import asyncio
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from app.api.backtest import router as backtest_router
 from app.api.market_board import router as board_router
@@ -8,6 +9,7 @@ from app.api.ratings import router as ratings_router
 from app.api.routes import router
 from app.api.watchlists import router as watchlists_router
 from app.core.config import PRODUCT_VERSION, ROOT, Settings, settings
+from app.core.daily_worker import DailyWorker
 from app.core.db import make_engine
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -22,10 +24,19 @@ logger = logging.getLogger("valuecompass")
 def create_app(config: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-        application.state.engine = make_engine(config or settings())
+        active = config or settings()
+        application.state.engine = make_engine(active)
+        worker = DailyWorker(active)
+        application.state.daily_worker = worker
+        task = asyncio.create_task(worker.supervise()) if active.run_daily_worker else None
         try:
             yield
         finally:
+            if task:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+                await worker.stop()
             application.state.engine.dispose()
 
     app = FastAPI(title="ValueCompass API", version=PRODUCT_VERSION, lifespan=lifespan)

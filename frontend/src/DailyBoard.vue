@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { get } from './api'
+import { displayValue } from './display'
 
 type Entry = { rank: number; snapshot_id: string; security: string; name: string | null; industry: string | null; overall: number; valuation_date: string }
 type Board = {
@@ -9,10 +10,18 @@ type Board = {
 }
 type Candidate = { security: string; name: string | null; industry: string | null; disclosed: string; peer_percentile: number | null; peer_count: number | null }
 type Screen = { period: string; universe_size: number; covered: number; qualified: number; candidates: Candidate[] }
+type QuotedPE = { rank: number; security: string; name: string; industry: string; pe_ttm: string
+  market_cap_cny: string; net_income_ttm_cny: string; quote_timestamp_shanghai: string; score: number
+  valuation_peers: number; low_pe_percentile: number; peer_percentile: number
+  earnings_inputs: { disclosed: string; parent_net_income_cny: string }[] }
+type BroadPE = { mode: string; trade_day: string; period: string; matched_financials: number; positive_pe: number
+  ranked: number; captures: { accepted: number; requested: number; earliest_quote_shanghai: string
+  latest_quote_shanghai: string }; earnings: { period: string; source: string }[]; entries: QuotedPE[] }
 type Replay = { status: string; available_snapshots: number; total_return?: number; benchmark_return?: number; periods: unknown[] }
 type State = { board: Board | null; research_preview: Board | null; latest_update: { day: string; state: string; failures: number } | null }
 const result = ref<State>()
 const screen = ref<Screen | null>()
+const broad = ref<BroadPE | null>()
 const start = ref('')
 const end = ref('')
 const benchmark = ref('000786')
@@ -50,10 +59,13 @@ const exclusions: Record<string, string> = {
 }
 const states: Record<string, string> = { running: '正在更新', failed: '更新失败', partial: '数据覆盖未达发布条件', published: '已生成' }
 onMounted(async () => {
-  const [board, financial] = await Promise.allSettled([get<State>('/value-board'), get<Screen | null>('/market-screen')])
+  const [board, financial, pe] = await Promise.allSettled([
+    get<State>('/value-board'), get<Screen | null>('/market-screen'), get<BroadPE | null>('/market-pe'),
+  ])
   if (board.status === 'fulfilled') result.value = board.value
   else failed.value = board.reason instanceof Error ? board.reason.message : '榜单读取失败。'
   if (financial.status === 'fulfilled') screen.value = financial.value
+  if (pe.status === 'fulfilled') broad.value = pe.value
 })
 </script>
 
@@ -113,6 +125,32 @@ onMounted(async () => {
           <span v-if="entry.peer_percentile != null" class="muted">同行平均分位 {{ entry.peer_percentile }}% · {{ entry.peer_count }} 只</span>
         </li>
       </ul>
+    </details>
+  </section>
+  <section v-if="broad" class="panel research">
+    <h2>市场 PE 观察</h2>
+    <p>{{ broad.trade_day }} · {{ broad.mode === 'close' ? '收盘后快照' : '盘中快照' }} · 研究观察</p>
+    <p class="muted">行情 {{ broad.captures.accepted }} / {{ broad.captures.requested }} 只 · 匹配利润 {{ broad.matched_financials }} 只 · 正 PE {{ broad.positive_pe }} 只 · 可比候选 {{ broad.ranked }} 只</p>
+    <p>同行财报质量分位占 60%，低 PE 分位占 40%。数据与正式价值榜分开保留。</p>
+    <details>
+      <summary>查看 PE 候选与计算依据</summary>
+      <ol class="rating-list">
+        <li v-for="row in broad.entries" :key="row.security">
+          <details>
+            <summary>第 {{ row.rank }} · {{ row.name }} · PE {{ Number(row.pe_ttm).toFixed(2) }}</summary>
+            <p>{{ row.security }} · {{ row.industry }} · 可比 {{ row.valuation_peers }} 只</p>
+            <dl>
+              <div><dt>候选分</dt><dd>{{ row.score }}</dd></div>
+              <div><dt>行情时刻</dt><dd>{{ row.quote_timestamp_shanghai }}</dd></div>
+              <div><dt>总市值</dt><dd>{{ displayValue(row.market_cap_cny, 'CNY') }}</dd></div>
+              <div><dt>归母净利 TTM</dt><dd>{{ displayValue(row.net_income_ttm_cny, 'CNY') }}</dd></div>
+            </dl>
+            <p v-for="(entry, index) in row.earnings_inputs" :key="index" class="muted">
+              {{ broad.earnings[index]?.period }} · {{ displayValue(entry.parent_net_income_cny, 'CNY') }} · 来源公告 {{ entry.disclosed }}
+            </p>
+          </details>
+        </li>
+      </ol>
     </details>
   </section>
   <section class="panel research">

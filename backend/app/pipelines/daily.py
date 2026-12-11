@@ -11,13 +11,16 @@ from uuid import uuid4
 from app.core.config import settings
 from app.core.db import make_engine
 from app.core.normalize import parse_date, utc_now
-from app.models import DailyRun, FetchRun, Observation, Security, Watchlist
+from app.models import DailyRun, FetchRun, Observation, QuoteCapture, Security, Watchlist
+from app.pipelines.breadth import refresh_profit
 from app.pipelines.ingest import ingest_call
 from app.pipelines.market import refresh_screen, refresh_universe
+from app.pipelines.quotes import capture
 from app.providers.akshare import AKShareProvider
 from app.providers.base import Call, FetchError
 from app.providers.catalog import calls
 from app.repositories.observations import insert_identity
+from app.services.breadth import build_pe_board
 from app.services.candidate_screen import latest_screen
 from app.services.market_board import make_board
 from app.services.ratings import SHANGHAI, local_date
@@ -205,6 +208,28 @@ def run(engine: Engine, provider: AKShareProvider, day: date, budget: int, force
                 report["screen_id"] = maintain_screen(engine, day)
             except (FetchError, ValueError) as exc:
                 report["failures"].append({"dataset": "earnings_screen", "message": type(exc).__name__})
+        if day == local_date():
+            period = normal_reporting_period(day)
+            try:
+                if budget:
+                    report["profit_batches"] = refresh_profit(engine, settings(), period, skip_fresh=True)
+            except (FetchError, ValueError) as exc:
+                report["failures"].append({"dataset": "profit_archive", "message": type(exc).__name__})
+            try:
+                quote_run = capture(engine, settings(), day, "close")
+                report["quote_capture"] = {key: quote_run[key] for key in ("id", "requested", "accepted")}
+                if quote_run["accepted"]:
+                    try:
+                        with Session(engine) as session, session.begin():
+                            captured = session.get(QuoteCapture, quote_run["id"])
+                            board = build_pe_board(session, period, captured)
+                            report["pe_candidate_board_id"] = board.id
+                    except ValueError as exc:
+                        report["failures"].append({"dataset": "market_pe_board", "message": str(exc)})
+                if quote_run["failed_requests"] or not quote_run["accepted"]:
+                    report["failures"].append({"dataset": "paired_quote", "message": "incomplete_capture"})
+            except (FetchError, ValueError) as exc:
+                report["failures"].append({"dataset": "paired_quote", "message": type(exc).__name__})
         with Session(engine) as session:
             priority = {s for group in session.scalars(select(Watchlist)) for s in group.symbols}
             selected = targets(session, budget, member_ids, priority)

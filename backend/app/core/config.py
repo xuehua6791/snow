@@ -4,8 +4,8 @@ from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-PRODUCT_VERSION = "0.7.0-dev"
-PRODUCT_STAGE = "V0.7_INTEGRATED_CANDIDATE"
+PRODUCT_VERSION = "0.8.0-dev"
+PRODUCT_STAGE = "V0.8_MARKET_COVERAGE_CANDIDATE"
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -16,9 +16,11 @@ class Settings(BaseSettings):
     database_url: str = ""
     host: str = "127.0.0.1"
     port: int = 3000
-    http_timeout: float = Field(12, gt=0, le=90)
+    http_timeout: float = Field(35, gt=0, le=90)
     request_interval: float = Field(0.5, ge=0.25)
     local_model: str = ""
+    run_daily_worker: bool = False
+    daily_worker_budget: int = Field(12, ge=0, le=40)
     cache_hours: int = Field(12, ge=0)
     data_dir: Path = ROOT / "data"
 

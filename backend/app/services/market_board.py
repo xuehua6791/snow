@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from app.core.normalize import security_id, utc_now
 from app.models import MarketBoard, Observation, Security, UniverseSnapshot
+from app.providers.tencent_quotes import DATASET_CLOSE
 from app.repositories.observations import insert_identity
 from app.services.ratings import (
     SHANGHAI,
@@ -16,7 +17,7 @@ from app.services.ratings import (
     observed_cutoff,
     save_snapshot,
 )
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -95,17 +96,18 @@ def make_board(
             for row in session.scalars(select(Security).order_by(Security.id))
         ]
     )
-    availability = dict(
-        session.execute(
-            select(Observation.security_id, func.count(func.distinct(Observation.dataset)))
-            .where(
-                Observation.dataset.in_(("income", "price", "valuation")),
-                Observation.period <= board_day,
-                Observation.retrieved_at < cutoff,
-            )
-            .group_by(Observation.security_id),
-        ).all()
+    availability: dict[str, set[str]] = {}
+    observed = session.execute(
+        select(Observation.security_id, Observation.dataset)
+        .where(
+            Observation.dataset.in_(("income", "price", "valuation", DATASET_CLOSE)),
+            Observation.period <= board_day,
+            Observation.retrieved_at < cutoff,
+        )
+        .distinct()
     )
+    for identity, dataset in observed:
+        availability.setdefault(identity, set()).add(dataset)
     reasons: Counter[str] = Counter()
     ranked = []
     researched = 0
@@ -114,7 +116,10 @@ def make_board(
         if item["name_risk_warning"]:
             reasons["name_risk_warning"] += 1
             continue
-        if availability.get(identity, 0) < 3:
+        present = availability.get(identity, set())
+        if "income" not in present or (
+            DATASET_CLOSE not in present and not {"price", "valuation"} <= present
+        ):
             reasons["missing_foundation_data"] += 1
             continue
         security = session.get(Security, identity)

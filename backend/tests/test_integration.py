@@ -127,7 +127,7 @@ def test_api_and_failed_fetch_preserve_last_good_snapshot(isolated_db):
             client.get("/api/v1/health").json()["database_revision"]
             == ScriptDirectory.from_config(migrations).get_current_head()
         )
-        assert client.get("/api/v1/version").json()["stage"] == "V0.7_INTEGRATED_CANDIDATE"
+        assert client.get("/api/v1/version").json()["stage"] == "V0.8_MARKET_COVERAGE_CANDIDATE"
         assert client.get("/api/v1/securities", params={"query": "0000"}).json()[0]["id"] == IDENTITY
         assert client.get("/api/v1/securities", params={"query": "%"}).json() == []
         assert client.get("/api/v1/securities", params={"query": " "}).status_code == 422
@@ -266,3 +266,31 @@ def test_thin_market_coverage_produces_diagnostic_board(isolated_db):
         assert board.payload["universe_size"] == 2
         assert board.payload["coverage"] == 0
         assert board.payload["excluded"] == {"name_risk_warning": 1, "missing_foundation_data": 1}
+
+
+def test_quote_capture_reuses_observation_but_preserves_exact_capture_link(isolated_db):
+    from app.models import QuoteCapture, QuoteCaptureItem
+    from app.pipelines.quotes import save_capture
+    from app.providers.tencent_quotes import TZ, Quote
+
+    engine, _, _ = isolated_db
+    ingest_call(engine, FakeProvider([raw()]), IDENTITY, CALL, START, END, False)
+    quote_day = date(2026, 3, 3)
+    from decimal import Decimal
+
+    observation = Quote(
+        IDENTITY,
+        datetime(2026, 3, 3, 10, tzinfo=TZ),
+        datetime(2026, 3, 3, 2),
+        Decimal(15),
+        Decimal(1_500_000),
+        {"field": "captured"},
+    )
+    first = save_capture(engine, quote_day, "intraday", "sample", [observation], {"accepted": 1})
+    second = save_capture(engine, quote_day, "intraday", "sample", [observation], {"accepted": 1})
+    assert first["stored"] == 1 and second["stored"] == 0
+    assert first["linked"] == second["linked"] == 1
+    with Session(engine) as session:
+        links = session.scalars(select(QuoteCaptureItem)).all()
+        assert len(links) == 2 and links[0].observation_id == links[1].observation_id
+        assert session.get(QuoteCapture, second["id"]).mode == "intraday"

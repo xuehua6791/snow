@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from app.core.normalize import utc_now
 from app.engines.rating import configured_rules, evaluate
 from app.models import Observation, RatingRecord, Security
+from app.providers.tencent_quotes import DATASET_CLOSE, SOURCE
 from app.repositories.observations import insert_identity, latest_rows
 from app.services.financial import Metric, calculate, sector_policy
 from app.services.research import CORE, values
@@ -86,19 +87,26 @@ def market_metrics(
     observations = latest_rows(
         session,
         identity,
-        ("valuation", "price"),
+        ("valuation", "price", DATASET_CLOSE),
         observed_before=cutoff,
         period_before=market_day + timedelta(days=1) if market_day else day,
         period_start=day - timedelta(days=rules["valuation_history_days"]),
     )
     by_day = {}
     vendor_pe = {}
+    paired = {}
     for row in observations:
+        if row.dataset == DATASET_CLOSE:
+            if row.source_id == SOURCE and row.period_kind == "close":
+                paired.setdefault(row.period, row)
+            continue
         field = next(iter(row.values)) if row.dataset == "valuation" else "close"
         if field == "pe_ttm":
             vendor_pe.setdefault(row.period, row)
         if field == "market_cap" or (field == "close" and row.values.get("adjustment") == "unadjusted"):
             by_day.setdefault(row.period, {}).setdefault(field, row)
+    for stamp, row in paired.items():
+        by_day[stamp] = {"market_cap": row, "close": row}
     anchor = next(
         (
             stamp
@@ -116,7 +124,7 @@ def market_metrics(
     close = numeric(quotes["close"], "close")
     if market_cap is None or close is None or market_cap <= 0 or close <= 0:
         return {}, None, []
-    rows = list(quotes.values())
+    rows = list({row.id: row for row in quotes.values()}.values())
     statements = reported(session, identity, anchor, cutoff)
     balance = next(
         (

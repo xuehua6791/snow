@@ -146,3 +146,42 @@ class EarningsScreen(Base):
     observed_utc: Mapped[datetime] = mapped_column(index=True)
     universe_id: Mapped[str] = mapped_column(ForeignKey("universe_snapshot.id"))
     payload: Mapped[dict] = mapped_column(JSON)
+
+
+class QuoteCapture(Base):
+    __tablename__ = "quote_capture"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    source_id: Mapped[str] = mapped_column(ForeignKey("source.id"))
+    trade_day: Mapped[date] = mapped_column(index=True)
+    finished_utc: Mapped[datetime] = mapped_column(index=True)
+    mode: Mapped[str] = mapped_column(String(12))
+    scope: Mapped[str] = mapped_column(String(20))
+    payload: Mapped[dict] = mapped_column(JSON)
+
+
+class QuoteCaptureItem(Base):
+    __tablename__ = "quote_capture_item"
+
+    capture_id: Mapped[str] = mapped_column(ForeignKey("quote_capture.id"), primary_key=True)
+    security_id: Mapped[str] = mapped_column(ForeignKey("security.id"), primary_key=True)
+    observation_id: Mapped[int] = mapped_column(ForeignKey("observation.id"))
+
+
+class ProfitArchive(Base):
+    __tablename__ = "profit_archive"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    period: Mapped[date] = mapped_column(index=True)
+    observed_utc: Mapped[datetime] = mapped_column(index=True)
+    source: Mapped[str] = mapped_column(String(100))
+    payload: Mapped[dict] = mapped_column(JSON)
+
+
+class MarketPEBoard(Base):
+    __tablename__ = "market_pe_board"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    capture_id: Mapped[str] = mapped_column(ForeignKey("quote_capture.id"))
+    created_utc: Mapped[datetime] = mapped_column(index=True)
+    payload: Mapped[dict] = mapped_column(JSON)
