@@ -47,3 +47,20 @@ details dl { margin-top: 0.5rem; }
 @media (min-width: 700px) { .company { grid-template-columns: 1fr 1fr; } }
 
 .panel p, summary { overflow-wrap: anywhere; }
+
+.masthead nav { display: flex; gap: 0.75rem; }
+.masthead nav a { color: var(--accent); text-decoration: none; padding-block: 0.55rem; }
+.masthead nav a[aria-current="page"] { text-decoration: underline; text-underline-offset: 0.35rem; }
+.research-form { display: grid; gap: 0.5rem; max-width: 36rem; margin-block: 1rem; }
+.research-form textarea { font: inherit; width: 100%; border: 1px solid #a8bcb0; border-radius: 0.4rem; padding: 0.6rem; }
+.research-form label { margin-bottom: 0; }
+.research-form button, .research > button { justify-self: start; }
+.symbols { color: var(--muted); overflow-wrap: anywhere; max-height: 10rem; overflow: auto; }
+.checklist { max-height: 12rem; overflow: auto; padding: 0.25rem; }
+.checklist label { display: flex; align-items: center; gap: 0.5rem; }
+.checklist input { min-height: 1.75rem; flex: none; }
+.rating-list { list-style: none; padding: 0; display: grid; gap: 0.6rem; }
+.rating-list li { padding: 0.75rem; border: 1px solid var(--border); border-radius: 0.45rem; display: grid; gap: 0.4rem; }
+.rating-result { text-align: left; color: var(--accent); background: #eaf3ee; }
+.rating-result small { color: var(--muted); }
+.research progress { width: 100%; accent-color: var(--accent); }

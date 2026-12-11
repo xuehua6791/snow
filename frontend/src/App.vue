@@ -3,6 +3,11 @@ import { computed, defineAsyncComponent, onBeforeUnmount, ref } from 'vue'
 import { get, type Company, type MetricReport, type Observation, type Quality, type Security, type Update } from './api'
 import { datasets, displayDate, displayValue, labels, states } from './display'
 
+const ResearchDesk = defineAsyncComponent(() => import('./ResearchDesk.vue'))
+const showResearch = ref(location.hash === '#research')
+function routeResearch() { showResearch.value = location.hash === '#research' }
+window.addEventListener('hashchange', routeResearch)
+onBeforeUnmount(() => window.removeEventListener('hashchange', routeResearch))
 const PriceChart = defineAsyncComponent(() => import('./PriceChart.vue'))
 const query = ref('')
 const results = ref<Security[]>([])
@@ -107,9 +112,14 @@ onBeforeUnmount(() => {
 
 <template>
   <header class="masthead">
-    <div class="shell"><a class="brand" href="/">价值罗盘</a><a class="api-link" href="/docs">API 文档</a></div>
+    <div class="shell"><a class="brand" href="#">价值罗盘</a>
+      <nav aria-label="研究导航"><a href="#" :aria-current="!showResearch ? 'page' : undefined">公司数据</a>
+        <a href="#research" :aria-current="showResearch ? 'page' : undefined">批量评测</a></nav>
+    </div>
   </header>
   <main class="shell">
+    <ResearchDesk v-if="showResearch" />
+    <template v-else>
     <section class="search-panel">
       <h1>企业数据验证</h1>
       <form role="search" @submit.prevent="search">
@@ -199,6 +209,7 @@ onBeforeUnmount(() => {
           </dl>
         </details>
       </section>
+    </template>
     </template>
   </main>
 </template>

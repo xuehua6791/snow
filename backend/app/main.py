@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 
 from app.api.ratings import router as ratings_router
 from app.api.routes import router
+from app.api.watchlists import router as watchlists_router
 from app.core.config import ROOT, Settings, settings
 from app.core.db import make_engine
 from fastapi import FastAPI, Request
@@ -28,6 +29,7 @@ def create_app(config: Settings | None = None) -> FastAPI:
     app = FastAPI(title="ValueCompass API", version="0.1.0", lifespan=lifespan)
     app.include_router(router)
     app.include_router(ratings_router)
+    app.include_router(watchlists_router)
 
     @app.exception_handler(HTTPException)
     async def http_error(_: Request, exc: HTTPException):

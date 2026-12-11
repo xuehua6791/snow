@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict'
+import { chromium, expect } from '@playwright/test'
+
+const browser = await chromium.launch({ executablePath: process.env.VC_CHROMIUM || undefined })
+const base = process.env.VC_BROWSER_URL || 'http://127.0.0.1:3002'
+try {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  const page = await context.newPage()
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto(base)
+  await page.getByRole('navigation').getByText('批量评测').click()
+  await page.getByText('导入股票分组', { exact: true }).click()
+  await page.getByLabel('股票代码或 CSV 内容').fill('000786\n600206\nSZ.000786\n600103')
+  await page.getByRole('button', { name: '预览导入' }).click()
+  await expect(page.getByText('识别 3 只，本地有数据 3 只，去重 1 只。')).toBeVisible()
+  await page.getByLabel('分组名称').fill('隔离测试 · 四家真实样本')
+  await page.getByRole('button', { name: '保存分组' }).click()
+  await page.getByLabel('评测数量').fill('2')
+  await page.getByRole('button', { name: '开始评测' }).click()
+  await expect(page.getByText('2 / 2 已完成')).toBeVisible()
+  await page.getByRole('button', { name: /北新建材/ }).click()
+  await expect(page.getByRole('heading', { name: '北新建材 · 评测详情' })).toBeVisible()
+  await expect(page.getByText('评分明细', { exact: true })).toBeVisible()
+  await expect(page.getByText(/证据来源/)).toBeVisible()
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+  const install = await page.evaluate(async () => {
+    await navigator.serviceWorker.ready
+    const manifest = await (await fetch('/manifest.webmanifest')).json()
+    return { display: manifest.display, icons: manifest.icons.length, start: manifest.start_url }
+  })
+  assert.deepEqual(install, { display: 'standalone', icons: 2, start: '/#research' })
+  await page.reload()
+  await expect(page.getByText('2 / 2 已完成')).toBeVisible()
+  await context.setOffline(true)
+  await page.reload()
+  await expect(page.getByText(/当前离线/)).toBeVisible()
+  assert.deepEqual(errors, [])
+  console.log('PASS 390px import, deduplication, quantity, rating, details, resume and PWA offline shell')
+} finally {
+  await browser.close()
+}

@@ -95,3 +95,13 @@ class RatingBatch(Base):
     created_utc: Mapped[datetime]
     symbols: Mapped[list] = mapped_column(JSON)
     results: Mapped[list] = mapped_column(JSON)
+
+
+class Watchlist(Base):
+    __tablename__ = "watchlist"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    symbols: Mapped[list] = mapped_column(JSON)
+    created_utc: Mapped[datetime]
+    updated_utc: Mapped[datetime]

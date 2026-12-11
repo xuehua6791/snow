@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from app.core.db import make_engine
 from app.main import create_app
 from app.models import Observation, QualityCheck, Security
@@ -117,12 +118,15 @@ def test_conflicting_rows_are_quarantined():
 
 
 def test_api_and_failed_fetch_preserve_last_good_snapshot(isolated_db):
-    engine, _, config = isolated_db
+    engine, migrations, config = isolated_db
     ingest_call(engine, FakeProvider([raw()]), IDENTITY, CALL, START, END, False)
     failed = ingest_call(engine, FakeProvider(FetchError("模拟上游超时")), IDENTITY, CALL, START, END, False)
     assert failed["status"] == "failed"
     with TestClient(create_app(config)) as client:
-        assert client.get("/api/v1/health").json()["database_revision"] == "0002"
+        assert (
+            client.get("/api/v1/health").json()["database_revision"]
+            == ScriptDirectory.from_config(migrations).get_current_head()
+        )
         assert client.get("/api/v1/version").json()["stage"] == "V0.1_FOUNDATION"
         assert client.get("/api/v1/securities", params={"query": "0000"}).json()[0]["id"] == IDENTITY
         assert client.get("/api/v1/securities", params={"query": "%"}).json() == []
@@ -182,3 +186,32 @@ def test_rating_batch_resumes_and_keeps_historical_evidence_cutoff(isolated_db):
         completed = client.post(url + "/run").json()
         assert completed["finished"] and completed["results"][1]["status"] == "missing_security"
         assert client.post(url + "/run").json() == completed
+
+
+def test_watchlist_import_rejects_link_and_preserves_order(isolated_db):
+    _, _, config = isolated_db
+    with TestClient(create_app(config)) as client:
+        parsed = client.post(
+            "/api/v1/watchlists/preview",
+            json={
+                "content": "代码,名称\n600103,青山纸业\n000786,北新建材\nSH600103\n999999\nhttps://example.invalid/600206",
+            },
+        ).json()
+        assert parsed["symbols"] == ["SH.600103", "SZ.000786"]
+        assert parsed["invalid"] == ["999999"] and parsed["unsupported_links"] == 1
+        assert parsed["duplicates"] == 1
+        response = client.post("/api/v1/watchlists", json={"name": "示例", "symbols": parsed["symbols"]})
+        assert response.status_code == 201
+        preset = response.json()
+        assert client.get("/api/v1/watchlists").json() == [preset]
+        assert (
+            client.put(
+                f"/api/v1/watchlists/{preset['id']}",
+                json={
+                    "name": "不能覆盖",
+                    "symbols": ["invalid"],
+                },
+            ).status_code
+            == 422
+        )
+        assert client.get("/api/v1/watchlists").json() == [preset]
