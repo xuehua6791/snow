@@ -21,10 +21,8 @@ trap 'rm -rf -- "$workspace"' EXIT
 
 test -s "$archive"
 test -s "$platform"
-test -f "$root/frontend/dist/index.html"
-mkdir -p "$workspace/assets/www" "$workspace/res/drawable" "$workspace/classes" "$workspace/dex"
-cp -R "$root/frontend/dist/." "$workspace/assets/www/"
-cp "$archive" "$workspace/assets/www/snapshot.json"
+mkdir -p "$workspace/assets" "$workspace/res/drawable" "$workspace/classes" "$workspace/dex"
+cp "$archive" "$workspace/assets/snapshot.json"
 cp "$root/frontend/public/icon-192.png" "$workspace/res/drawable/launcher.png"
 cp -R "$root/mobile/android/res/values" "$workspace/res/"
 "$sdk_tools/aapt2" compile --dir "$workspace/res" -o "$workspace/resources.zip"

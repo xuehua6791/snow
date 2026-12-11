@@ -6,6 +6,7 @@
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
     <application
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="false"
         android:icon="@drawable/launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"

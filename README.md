@@ -59,11 +59,9 @@ npm --prefix frontend run build
 
 在 Android 8.0 或更新的手机安装签名 APK，从桌面点「价值罗盘」。应用内可以搜索随包收录的公司、查看财报与已存评测，以及查阅指定交易日的市场 PE 观察。导入分组、发起评测和更新行情仍通过有后端的研究工作台进行。
 
-在 Linux 使用 JDK 21、Android SDK Platform 35 和 Build Tools 35.0.0 打包。先准备已迁移且有真实研究记录的本地数据库、别名为 `valuecompass` 的签名密钥和密码文件。设置 `JAVA_HOME`、`ANDROID_HOME`、`VC_ANDROID_KEYSTORE` 和 `VC_ANDROID_KEYSTORE_PASSWORD_FILE`。从仓库根目录运行以下命令，替换示例中的本地输出路径。
+Android 版使用系统原生界面。使用 Linux、JDK 21、Android SDK Platform 35 和 Build Tools 35.0.0 打包。先准备已迁移且有真实研究记录的本地数据库、别名为 `valuecompass` 的签名密钥和密码文件。设置 `JAVA_HOME`、`ANDROID_HOME`、`VC_ANDROID_KEYSTORE` 和 `VC_ANDROID_KEYSTORE_PASSWORD_FILE`。从仓库根目录运行以下命令，替换示例中的本地输出路径。
 
 ```bash
-npm --prefix frontend ci
-npm --prefix frontend run build -- --target chrome79
 uv run --locked python scripts/export-android-snapshot.py /tmp/valuecompass/snapshot.json
 ./mobile/android/build.sh /tmp/valuecompass/snapshot.json /tmp/valuecompass/ValueCompass-Android.apk
 ```

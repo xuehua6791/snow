@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { androidOffline } from './androidArchive'
 import { get, send } from './api'
 import { labels } from './display'
 
@@ -34,7 +33,6 @@ const guidance: Record<string, string> = {
   research_candidate: '进入研究清单，复查估值与风险依据。',
   monitor_key_factors: '持续跟踪，关注较弱指标的变化。',
 }
-const archivedRatings = ref<{ id: string; name: string | null; rating_id: string }[]>([])
 const availableGroups = ref<Group[]>([])
 const selectedGroupId = ref('')
 const symbols = ref<string[]>([])
@@ -147,7 +145,7 @@ async function openSnapshot(id: string) {
 }
 
 watch(() => props.snapshotId, (id) => {
-  if (id && /^[a-f0-9]{64}$/.test(id) && (androidOffline || online.value)) void openSnapshot(id)
+  if (id && /^[a-f0-9]{64}$/.test(id) && online.value) void openSnapshot(id)
 }, { immediate: true })
 
 function updateOnline() { online.value = navigator.onLine }
@@ -155,10 +153,6 @@ onMounted(() => {
   window.addEventListener('online', updateOnline)
   window.addEventListener('offline', updateOnline)
   void guarded(async () => {
-    if (androidOffline) {
-      archivedRatings.value = (await get<{ ratings: typeof archivedRatings.value }>('/offline/catalog')).ratings
-      return
-    }
     if (!online.value) return
     availableGroups.value = await get<Group[]>('/watchlists')
     const id = restoreId()
@@ -173,16 +167,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section v-if="androidOffline" class="panel research">
-    <h1>已存评测</h1>
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <ul class="rating-list">
-      <li v-for="item in archivedRatings" :key="item.id">
-        <button type="button" class="rating-result" @click="openSnapshot(item.rating_id)">{{ item.name || item.id }} · {{ item.id }}</button>
-      </li>
-    </ul>
-  </section>
-  <section v-else class="panel research">
+  <section class="panel research">
     <h1>批量评测</h1>
     <p v-if="!online" role="status">当前离线。恢复连接后可继续读取分组和评测。</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
