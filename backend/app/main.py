@@ -2,6 +2,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from app.api.market_board import router as board_router
 from app.api.ratings import router as ratings_router
 from app.api.routes import router
 from app.api.watchlists import router as watchlists_router
@@ -30,6 +31,7 @@ def create_app(config: Settings | None = None) -> FastAPI:
     app.include_router(router)
     app.include_router(ratings_router)
     app.include_router(watchlists_router)
+    app.include_router(board_router)
 
     @app.exception_handler(HTTPException)
     async def http_error(_: Request, exc: HTTPException):

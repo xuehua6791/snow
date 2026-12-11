@@ -105,3 +105,44 @@ class Watchlist(Base):
     symbols: Mapped[list] = mapped_column(JSON)
     created_utc: Mapped[datetime]
     updated_utc: Mapped[datetime]
+
+
+class UniverseSnapshot(Base):
+    __tablename__ = "universe_snapshot"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    observed_utc: Mapped[datetime] = mapped_column(index=True)
+    source: Mapped[str] = mapped_column(String(100))
+    members: Mapped[list] = mapped_column(JSON)
+
+
+class MarketBoard(Base):
+    __tablename__ = "market_board"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    as_of: Mapped[date] = mapped_column(index=True)
+    created_utc: Mapped[datetime] = mapped_column(index=True)
+    publishable: Mapped[bool]
+    payload: Mapped[dict] = mapped_column(JSON)
+
+
+class DailyRun(Base):
+    __tablename__ = "daily_run"
+
+    id: Mapped[str] = mapped_column(String(10), primary_key=True)
+    started_utc: Mapped[datetime]
+    touched_utc: Mapped[datetime]
+    state: Mapped[str] = mapped_column(String(18))
+    token: Mapped[str] = mapped_column(String(32))
+    attempts: Mapped[int]
+    result: Mapped[dict] = mapped_column(JSON)
+
+
+class EarningsScreen(Base):
+    __tablename__ = "earnings_screen"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    period: Mapped[date] = mapped_column(index=True)
+    observed_utc: Mapped[datetime] = mapped_column(index=True)
+    universe_id: Mapped[str] = mapped_column(ForeignKey("universe_snapshot.id"))
+    payload: Mapped[dict] = mapped_column(JSON)

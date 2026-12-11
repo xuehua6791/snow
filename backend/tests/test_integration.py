@@ -215,3 +215,54 @@ def test_watchlist_import_rejects_link_and_preserves_order(isolated_db):
             == 422
         )
         assert client.get("/api/v1/watchlists").json() == [preset]
+
+
+def test_sqlite_backup_restore_preserves_schema_and_rejects_overwrite(isolated_db, tmp_path):
+    from app.pipelines.backup import copy_database
+
+    engine, migrations, _ = isolated_db
+    ingest_call(engine, FakeProvider([raw()]), IDENTITY, CALL, START, END, False)
+    backup = tmp_path / "backup.db"
+    restoration = tmp_path / "restored.db"
+    assert (
+        copy_database(tmp_path / "test.db", backup)
+        == ScriptDirectory.from_config(migrations).get_current_head()
+    )
+    assert copy_database(backup, restoration)
+    assert backup.is_file() and restoration.is_file()
+    with pytest.raises(FileExistsError):
+        copy_database(backup, restoration)
+
+
+def test_daily_lease_blocks_duplicate_claim_and_preserves_outcome(isolated_db):
+    from app.pipelines.daily import claim, mark
+
+    engine, _, _ = isolated_db
+    day = date(2026, 3, 3)
+    token = claim(engine, day, False)
+    assert token and claim(engine, day, False) is None
+    assert not mark(engine, day, "expired", "published", {})
+    assert mark(engine, day, token, "partial", {"coverage": 0.1})
+    replacement = claim(engine, day, False)
+    assert replacement and replacement != token
+    assert mark(engine, day, replacement, "published", {"coverage": 0.9})
+    assert claim(engine, day, False) is None
+
+
+def test_thin_market_coverage_produces_diagnostic_board(isolated_db):
+    from app.services.market_board import keep_universe, make_board, normalized_members
+
+    engine, _, _ = isolated_db
+    real_source_shape = [
+        {"代码": "sz000001", "名称": "模拟股票"},
+        {"代码": "sh600000", "名称": "*ST模拟"},
+        {"代码": "invalid"},
+    ]
+    members = normalized_members(real_source_shape)
+    with Session(engine) as session, session.begin():
+        keep_universe(session, members, "fixture-source", STAMP)
+        board = make_board(session, day=date(2026, 3, 3))
+        assert not board.publishable
+        assert board.payload["universe_size"] == 2
+        assert board.payload["coverage"] == 0
+        assert board.payload["excluded"] == {"name_risk_warning": 1, "missing_foundation_data": 1}

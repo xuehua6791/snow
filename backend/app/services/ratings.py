@@ -74,14 +74,21 @@ def ttm(reports: dict, period: date, dataset: str, field: str) -> tuple[Decimal 
     return base_value + amount - prior_value, [current, base, prior]
 
 
-def market_metrics(session: Session, identity: str, day: date, cutoff: datetime, sector: str) -> tuple:
+def market_metrics(
+    session: Session,
+    identity: str,
+    day: date,
+    cutoff: datetime,
+    sector: str,
+    market_day: date | None = None,
+) -> tuple:
     rules, _ = configured_rules()
     observations = latest_rows(
         session,
         identity,
         ("valuation", "price"),
         observed_before=cutoff,
-        period_before=day,
+        period_before=market_day + timedelta(days=1) if market_day else day,
         period_start=day - timedelta(days=rules["valuation_history_days"]),
     )
     by_day = {}
@@ -96,7 +103,8 @@ def market_metrics(session: Session, identity: str, day: date, cutoff: datetime,
         (
             stamp
             for stamp in sorted(by_day, reverse=True)
-            if {"market_cap", "close"} <= set(by_day[stamp])
+            if (market_day is None or stamp == market_day)
+            and {"market_cap", "close"} <= set(by_day[stamp])
             and day - stamp <= timedelta(days=rules["maximum_market_age_days"])
         ),
         None,
@@ -179,6 +187,7 @@ def build_snapshot(
     as_of: date | None = None,
     *,
     batch_started_utc: datetime | None = None,
+    market_day: date | None = None,
 ) -> dict:
     current = batch_started_utc or utc_now()
     day = as_of or current.replace(tzinfo=timezone.utc).astimezone(SHANGHAI).date()
@@ -211,7 +220,7 @@ def build_snapshot(
     revenue = current_values.get("revenue")
     if fcf.status == "ok" and revenue is not None and revenue > 0:
         metrics["fcf_margin"] = Metric(str(D(fcf.value) / revenue), "ratio", "ok")
-    market, anchor, market_rows = market_metrics(session, identity, day, cutoff, sector)
+    market, anchor, market_rows = market_metrics(session, identity, day, cutoff, sector, market_day)
     metrics.update(market)
     latest_balance = next(
         (reports[p]["balance"] for p in sorted(reports, reverse=True) if "balance" in reports[p]), None
