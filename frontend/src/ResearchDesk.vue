@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { get, send } from './api'
+import UiButton from './ui/UiButton.vue'
+import UiState from './ui/UiState.vue'
+import UiDisclosure from './ui/UiDisclosure.vue'
+import UiScoreboard from './ui/UiScoreboard.vue'
 import { labels } from './display'
 
 type Score = { score: number | null; coverage: number }
@@ -21,6 +25,7 @@ const statusText: Record<string, string> = {
   insufficient_coverage: '覆盖不足', sector_rules_unavailable: '行业规则待核验',
   security_status_unverified: '证券状态待核验', market_date_unmatched: '市场数据日期未匹配',
   negative_parent_equity: '归母净资产为负', delisted: '已退市', delisting_risk: '退市风险', fraud_confirmed: '已确认财务造假',
+  notice: '提示', warning: '警告', listed_name_risk_warning: '证券简称有风险标记',
   missing_input: '缺失输入', unmatched_market_date: '市场数据日期未匹配',
   negative_denominator: '负值分母', zero_denominator: '零值分母', ok: '有效',
 }
@@ -133,20 +138,24 @@ async function start(selected: string[]) {
   })
 }
 
-async function openSnapshot(id: string) {
+async function openSnapshot(id: string, focusDetails = true) {
   explanation.value = undefined
   await guarded(async () => {
     const path = '/ratings/' + encodeURIComponent(id)
     details.value = await get<Snapshot>(path)
-    await nextTick()
-    document.getElementById('score-title')?.scrollIntoView({ block: 'start' })
+    if (focusDetails) {
+      await nextTick()
+      const title = document.getElementById('score-title')
+      title?.focus({ preventScroll: true })
+      title?.scrollIntoView({ block: 'start' })
+    }
     const readout = await get<Explanation>(path + '/explanation')
     if (details.value?.id === id) explanation.value = readout
   })
 }
 
 watch(() => props.snapshotId, (id) => {
-  if (id && /^[a-f0-9]{64}$/.test(id) && online.value) void openSnapshot(id)
+  if (id && /^[a-f0-9]{64}$/.test(id) && online.value) void openSnapshot(id, false)
 }, { immediate: true })
 
 function updateOnline() { online.value = navigator.onLine }
@@ -168,19 +177,69 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="panel research">
-    <h1>批量评测</h1>
-    <p v-if="!online" role="status">当前离线。恢复连接后可继续读取分组和评测。</p>
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <header class="page-heading"><h1>{{ snapshotId ? '评测详情' : '批量评测' }}</h1><p>{{ snapshotId ? '查看企业质量、估值水平和风险依据。' : '导入股票分组，查看逐股评分和研究依据。' }}</p></header>
+  <section v-if="details" class="panel research" aria-labelledby="score-title">
+    <div class="section-heading">
+      <div><h2 id="score-title" tabindex="-1">{{ details.name || details.security }} · 评测详情</h2><p class="code">{{ details.security }}</p></div>
+      <span class="badge" :data-tone="details.confidence === 'veto' ? 'danger' : details.confidence === 'high_coverage' ? undefined : 'warning'">
+        {{ statusText[details.confidence] || details.confidence }}
+      </span>
+    </div>
+    <p class="muted">评测日 {{ details.as_of }} · 规则 {{ details.rules_version }}</p>
+    <UiScoreboard :scores="[
+      { label: '综合评分', score: details.overall, primary: true },
+      { label: '企业质量', score: details.groups?.quality.score },
+      { label: '估值水平', score: details.groups?.valuation.score },
+    ]" />
+    <p class="muted">财报期 {{ details.annual_period ?? '暂缺' }} · 行情日 {{ details.valuation_date ?? '暂缺' }}</p>
+    <UiDisclosure open>
+      <template #title>风险提示 · {{ details.risks.length }} 项</template>
+      <UiState v-for="risk in details.risks" :key="risk.code" :tone="risk.severity === 'veto' ? 'error' : 'warning'"
+        :title="statusText[risk.severity] || risk.severity">{{ statusText[risk.code] || risk.code }}</UiState>
+      <p v-if="!details.risks.length" class="muted">此快照没有记录风险提示。</p>
+    </UiDisclosure>
+    <div v-if="explanation" class="research-note">
+      <h3>研究简评</h3>
+      <p>{{ guidance[explanation.assessment] }}</p>
+      <p v-if="explanation.highlights.length">相对较强 {{ explanation.highlights.map(x => labels[x.metric] || customLabels[x.metric] || x.metric).join('、') }}</p>
+      <p v-if="explanation.cautions.length">优先核对 {{ explanation.cautions.map(x => labels[x.metric] || customLabels[x.metric] || x.metric).join('、') }}</p>
+      <small class="muted">{{ explanation.generator === 'local_model' ? '本地模型辅助' : '规则摘要' }} · {{ explanation.version }}</small>
+    </div>
+    <UiDisclosure v-for="dimension in [{ key: 'quality', label: '企业质量明细' }, { key: 'valuation', label: '估值水平明细' }]" :key="dimension.key">
+      <template #title>{{ dimension.label }}</template>
+      <dl>
+        <div v-for="item in details.factors.filter(row => row.group === dimension.key)" :key="item.metric">
+          <dt>{{ labels[item.metric] || customLabels[item.metric] || item.metric }}</dt>
+          <dd v-if="item.points !== null">
+            {{ item.points }} 分 · 权重 {{ item.weight }} · 输入 {{ item.input ?? '暂缺' }}
+            <small class="muted">（零分 {{ item.zero_point_at }}，满分 {{ item.full_points_at }}）</small>
+          </dd>
+          <dd v-else>{{ statusText[item.status] || item.status }}</dd>
+        </div>
+      </dl>
+    </UiDisclosure>
+    <UiDisclosure>
+      <template #title>证据来源 · {{ details.evidence.length }} 条</template>
+      <p v-for="entry in details.evidence" :key="entry.id" class="muted">
+        {{ entry.period || '资料' }} · {{ entry.source }} · 版本 {{ entry.revision }}
+        <span v-if="entry.disclosed"> · 披露 {{ entry.disclosed }}</span>
+      </p>
+    </UiDisclosure>
+  </section>
 
-    <details>
-      <summary>导入股票分组</summary>
+  <section class="panel research">
+    <h2>股票分组</h2>
+    <UiState v-if="!online" tone="warning" title="当前离线">恢复连接后可继续读取分组和评测。</UiState>
+    <UiState v-if="error" tone="error">{{ error }}</UiState>
+
+    <UiDisclosure>
+      <template #title>导入股票分组</template>
       <form @submit.prevent="prepare" class="research-form">
         <label for="stock-list">同花顺分组分享链接、股票代码或 CSV</label>
         <textarea id="stock-list" v-model="contents" rows="4" maxlength="160000" required
           placeholder="粘贴完整分享链接（含 # 后参数），或粘贴证券代码。"></textarea>
         <input aria-label="选择 CSV 文件" type="file" accept=".csv,.txt,text/csv,text/plain" @change="getFile" />
-        <button :disabled="busy || !online" type="submit">预览导入</button>
+        <UiButton :disabled="busy || !online" type="submit">预览导入</UiButton>
       </form>
       <div v-if="preview" class="import-preview" role="status">
         <p>识别 {{ preview.symbols.length }} 只，本地有数据 {{ preview.available_symbols.length }} 只，去重 {{ preview.duplicates }} 只。</p>
@@ -192,10 +251,10 @@ onBeforeUnmount(() => {
           <div class="symbols">{{ preview.symbols.join(' · ') }}</div>
           <label for="group-name">分组名称</label>
           <input id="group-name" v-model="groupName" maxlength="80" required />
-          <button :disabled="busy" type="submit">保存分组</button>
+          <UiButton :disabled="busy" type="submit">保存分组</UiButton>
         </form>
       </div>
-    </details>
+    </UiDisclosure>
 
     <form v-if="availableGroups.length" class="research-form" @submit.prevent="start(symbols.slice(0, count))">
       <label for="group">评测分组</label>
@@ -203,33 +262,33 @@ onBeforeUnmount(() => {
         <option value="">选择分组</option>
         <option v-for="group in availableGroups" :key="group.id" :value="group.id">{{ group.name }}</option>
       </select>
-      <details v-if="selectedGroupId">
-        <summary>选择股票 · {{ symbols.length }} 只</summary>
+      <UiDisclosure v-if="selectedGroupId">
+        <template #title>选择股票 · {{ symbols.length }} 只</template>
         <div class="checklist">
           <label v-for="symbol in availableGroups.find(x => x.id === selectedGroupId)?.symbols" :key="symbol">
             <input v-model="symbols" type="checkbox" :value="symbol" @change="adjustSelection" /> {{ symbol }}
           </label>
         </div>
-      </details>
+      </UiDisclosure>
       <label v-if="symbols.length" for="rating-count">评测数量</label>
       <input v-if="symbols.length" id="rating-count" v-model.number="count" type="number" required min="1" :max="symbols.length" />
-      <button type="submit" :disabled="!count || batchRunning || !online">开始评测</button>
+      <UiButton type="submit" :disabled="!count || batchRunning || !online">开始评测</UiButton>
     </form>
-    <p v-else>先导入一组股票，即可按数量或整组评测。</p>
+    <UiState v-else tone="empty">先导入一组股票，即可按数量或整组评测。</UiState>
   </section>
 
   <section v-if="batch" class="panel research" aria-live="polite">
     <h2>评测结果</h2>
     <p>{{ scanned }} / {{ batch.total }} 已完成</p>
     <progress :value="scanned" :max="batch.total">{{ scanned }}</progress>
-    <button v-if="pending && !batchRunning" :disabled="!online" @click="guarded(advance)">继续评测</button>
-    <button v-if="batch.finished && failed.length" :disabled="batchRunning || !online"
-      @click="start(failed.map(row => row.security))">重试失败项</button>
+    <UiButton v-if="pending && !batchRunning" :disabled="!online" variant="secondary" @click="guarded(advance)">继续评测</UiButton>
+    <UiButton v-if="batch.finished && failed.length" :disabled="batchRunning || !online"
+      @click="start(failed.map(row => row.security))">重试失败项</UiButton>
     <ul class="rating-list">
       <li v-for="row in batch.results" :key="row.security">
-        <button v-if="row.id" type="button" class="rating-result" @click="openSnapshot(row.id)">
+        <UiButton v-if="row.id" type="button" class="rating-result" variant="secondary" @click="openSnapshot(row.id)">
           {{ row.name || row.security }} <small>{{ row.security }}</small>
-        </button>
+        </UiButton>
         <strong v-else>{{ row.security }}</strong>
         <span class="muted">{{ statusText[row.status] || row.status }}</span>
         <dl v-if="row.groups">
@@ -240,37 +299,4 @@ onBeforeUnmount(() => {
     </ul>
   </section>
 
-  <section v-if="details" class="panel research" aria-labelledby="score-title">
-    <h2 id="score-title">{{ details.name || details.security }} · 评测详情</h2>
-    <p>{{ details.as_of }} · {{ details.rules_version }} · {{ statusText[details.confidence] }}</p>
-    <div v-if="explanation" class="research-note">
-      <h3>研究简评</h3>
-      <p>{{ guidance[explanation.assessment] }}</p>
-      <p v-if="explanation.highlights.length">相对较强 {{ explanation.highlights.map(x => labels[x.metric] || customLabels[x.metric] || x.metric).join('、') }}</p>
-      <p v-if="explanation.cautions.length">优先核对 {{ explanation.cautions.map(x => labels[x.metric] || customLabels[x.metric] || x.metric).join('、') }}</p>
-      <small class="muted">{{ explanation.generator === 'local_model' ? '本地模型辅助' : '规则摘要' }} · {{ explanation.version }}</small>
-    </div>
-    <p class="muted">财报期 {{ details.annual_period ?? '暂缺' }} · 行情日 {{ details.valuation_date ?? '暂缺' }}</p>
-    <p v-for="risk in details.risks" :key="risk.code" class="error">{{ statusText[risk.code] || risk.code }}</p>
-    <details open>
-      <summary>评分明细</summary>
-      <dl>
-        <div v-for="item in details.factors" :key="item.metric">
-          <dt>{{ labels[item.metric] || customLabels[item.metric] || item.metric }}</dt>
-          <dd v-if="item.points !== null">
-            {{ item.points }} 分 · 权重 {{ item.weight }} · 输入 {{ item.input }}
-            <small class="muted">（零分 {{ item.zero_point_at }}，满分 {{ item.full_points_at }}）</small>
-          </dd>
-          <dd v-else>{{ statusText[item.status] || item.status }}</dd>
-        </div>
-      </dl>
-    </details>
-    <details>
-      <summary>证据来源 · {{ details.evidence.length }} 条</summary>
-      <p v-for="entry in details.evidence" :key="entry.id" class="muted">
-        {{ entry.period || '资料' }} · {{ entry.source }} · 版本 {{ entry.revision }}
-        <span v-if="entry.disclosed"> · 披露 {{ entry.disclosed }}</span>
-      </p>
-    </details>
-  </section>
 </template>

@@ -2,6 +2,8 @@
 
 个人 A 股企业基本面研究基础工程。V0.1 提供真实数据采集、可追溯财报、基础指标和验证页面。当前阶段的证据与限制见 [验收报告](reports/V0.1_FOUNDATION_REPORT.md)。
 
+Web 与 PWA 的前端规范、视觉证据和复测说明见 [设计系统](docs/design/DESIGN_SYSTEM.md) 与 [界面验收](docs/design/UI_ACCEPTANCE.md)。
+
 ## 安装与启动
 
 准备 [uv](https://docs.astral.sh/uv/getting-started/installation/)、Python 3.12 和 Node.js 22.12+ 或 24 LTS。从 GitHub 克隆后，在 VS Code 中打开仓库根目录。可将 `.env.example` 复制为 `.env` 并按需调整。默认无需配置。
