@@ -2,6 +2,7 @@ from collections import Counter
 from datetime import date
 from typing import Annotated
 
+from app.core.config import PRODUCT_STAGE, PRODUCT_VERSION
 from app.core.normalize import security_id
 from app.models import FetchRun, Observation, QualityCheck, Security, Source
 from app.providers.catalog import DATASETS
@@ -63,7 +64,7 @@ def health(session: Database):
 
 @router.get("/version")
 def version():
-    return {"version": "0.1.0", "stage": "V0.1_FOUNDATION"}
+    return {"version": PRODUCT_VERSION, "stage": PRODUCT_STAGE}
 
 
 @router.get("/securities", response_model=list[SecuritySummary])

@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "ValueCompass 价值罗盘",
+  "short_name": "价值罗盘",
+  "lang": "zh-CN",
+  "start_url": "/#research",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f1f4f7",
+  "theme_color": "#172a40",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

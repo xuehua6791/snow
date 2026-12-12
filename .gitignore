@@ -10,3 +10,11 @@ coverage/
 data/
 *.sqlite*
 *.db
+
+# Android installable outputs, signing material and bundled data are local artifacts.
+*.apk
+*.idsig
+*.jks
+*.p12
+mobile/android/build/
+frontend/public/snapshot.json
