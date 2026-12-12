@@ -151,7 +151,7 @@ final class GroupsScreen {
 
     private void quick(JSONObject group, JSONArray symbols) {
         LinearLayout page = host.groupsPage("分组快照初评", () -> open(group));
-        host.note("当期研究分 · 与个股详细综合评分口径独立");
+        host.note("研究分 / 1000 · 仅供筛选研究，不代表买入建议");
         List<String> order = new ArrayList<>();
         for (int i = 0; i < symbols.length(); i++) order.add(symbols.optString(i));
         order.sort((left, right) -> Double.compare(host.researchScore(right), host.researchScore(left)));
@@ -229,7 +229,7 @@ final class GroupsScreen {
         for (int i = 0; i < rows.length(); i++) {
             JSONObject row = rows.optJSONObject(i);
             String title = host.companyName(row.optString("security"));
-            String score = row.isNull("overall") ? "未评分" : row.optString("overall") + " 分";
+            String score = row.isNull("overall") ? "未评分" : host.detailedScore(row, "overall") + " / 1000";
             String id = row.optString("id");
             if (id.isEmpty()) host.note(title + " · " + score);
             else host.action(page, title + " · " + score, () -> details(id, title, result));

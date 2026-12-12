@@ -333,3 +333,73 @@ def test_quote_capture_reuses_observation_but_preserves_exact_capture_link(isola
         links = session.scalars(select(QuoteCaptureItem)).all()
         assert len(links) == 2 and links[0].observation_id == links[1].observation_id
         assert session.get(QuoteCapture, second["id"]).mode == "intraday"
+
+
+def test_research_directory_includes_unscored_and_keeps_capture_membership(isolated_db):
+    """Synthetic fixture for the last page, missing prices and a later universe change."""
+    from decimal import Decimal
+
+    from app.models import QuoteCapture
+    from app.pipelines.quotes import save_capture
+    from app.providers.tencent_quotes import TZ, Quote
+    from app.services.breadth import build_pe_board, store_profit
+    from app.services.candidate_screen import store_screen
+
+    engine, _, config = isolated_db
+    members = [
+        {"security": f"SZ.{i:06}", "name": f"模拟{i}", "name_risk_warning": False} for i in range(1, 14)
+    ]
+    with Session(engine) as session, session.begin():
+        universe = keep_universe(session, members, "fixture", STAMP)
+        store_screen(
+            session,
+            PERIOD,
+            universe,
+            STAMP,
+            {
+                "candidates": [
+                    {**m, "industry": "模拟行业", "roe": "0.1", "net_margin": "0.2"} for m in members[:10]
+                ]
+            },
+        )
+        store_profit(
+            session,
+            PERIOD,
+            STAMP,
+            "fixture",
+            {
+                m["security"]: {"disclosed": "2026-02-28", "parent_net_income_cny": "10" if i < 10 else "-1"}
+                for i, m in enumerate(members[:11])
+            },
+            {},
+        )
+        keep_universe(session, members[:1], "later", datetime(2026, 3, 5))
+    stamp = datetime(2026, 3, 3, 15, tzinfo=TZ)
+    quotes = [
+        Quote(m["security"], stamp, datetime(2026, 3, 3, 7), Decimal(1), Decimal(100), {})
+        for m in members[:12]
+    ]
+    capture = save_capture(
+        engine,
+        stamp.date(),
+        "close",
+        "universe",
+        quotes,
+        {"started_utc": "2026-03-03T07:00:00", "accepted": 12},
+    )
+    with Session(engine) as session, session.begin():
+        board_id = build_pe_board(session, PERIOD, session.get(QuoteCapture, capture["id"])).id
+    with TestClient(create_app(config)) as client:
+        path = "/api/v1/market-research"
+        result = client.get(path, params={"board_id": board_id, "offset": 9}).json()
+        assert result["total"] == 13 and result["ranked"] == 10
+        assert result["entries"][0]["score"] == 500
+        assert [row["reason_code"] for row in result["entries"][1:]] == [
+            "non_positive_ttm_profit",
+            "unmatched_financials",
+            "missing_quote",
+        ]
+        missing = client.get(path, params={"scope": "unscored", "query": "模拟13"}).json()
+        assert missing["total"] == 1 and missing["entries"][0]["score"] is None
+        assert client.get(path, params={"offset": -1}).status_code == 422
+        assert client.get("/api/v1/market-pe").json()["entries"][0]["score"] == 50

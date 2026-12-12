@@ -55,6 +55,8 @@ public final class MainActivity extends Activity {
     private final Set<String> boardScopes = new HashSet<>();
     private JSONObject liveResults = new JSONObject();
     private boolean stOnly;
+    private String boardView = "全部";
+    private int boardPage;
     private String searchText = "";
     private String serverUrl = "";
     private String serverToken = "";
@@ -212,34 +214,106 @@ public final class MainActivity extends Activity {
         showMarketSummary();
         String scope = boardScopes.isEmpty() ? "全市场" : android.text.TextUtils.join("、", boardScopes);
         action(body, "筛选 · " + scope + (stOnly ? " · 仅 ST" : ""), this::filters);
-        List<JSONObject> matches = new ArrayList<>();
-        if (stOnly) {
-            for (JSONObject company : objects(companies)) {
-                if (company.optBoolean("st") && inScope(company)) matches.add(company);
-            }
-            note("ST 风险观察 · " + matches.size() + " 只 · 未纳入价值榜评分");
-            listPage(matches, (row, position) -> rowCard(body, value(row, "name"),
-                value(row, "id") + " · " + marketName(row), "未评分", () -> showCompany(row)), 0, body);
-        } else {
-            for (JSONObject row : ranked) {
-                JSONObject company = directory.get(row.optString("security"));
-                if (inScope(company)) matches.add(row);
-            }
-            note("符合条件 " + matches.size() + " 只");
-            if (matches.isEmpty() && !boardScopes.isEmpty()) {
-                for (JSONObject company : objects(companies)) {
-                    if (inScope(company) && !company.optBoolean("st")) matches.add(company);
-                }
-                note("此范围暂无可比研究分 · 可查看 " + matches.size() + " 只未评分证券");
-                listPage(matches, (company, position) -> rowCard(body, value(company, "name"),
-                    value(company, "id") + " · " + marketName(company), "未评分",
-                    () -> showCompany(company)), 0, body);
-                return;
-            }
-            listPage(matches, (row, position) -> rowCard(body, position + "  " + value(row, "name"),
-                value(row, "security") + " · " + value(row, "industry"), value(row, "score") + " 分",
-                () -> showMarketDetail(row, market)), 0, body);
+        List<JSONObject> scored = new ArrayList<>();
+        List<JSONObject> pending = new ArrayList<>();
+        for (JSONObject row : ranked) {
+            JSONObject company = directory.get(row.optString("security"));
+            if (!stOnly && inScope(company)) scored.add(company);
         }
+        for (JSONObject company : objects(companies)) {
+            if (inScope(company) && (!stOnly || company.optBoolean("st"))
+                && !marketRows.containsKey(company.optString("id"))) pending.add(company);
+        }
+        if (stOnly) note("ST 风险观察 · " + pending.size() + " 只 · 未纳入价值榜评分");
+        else note("研究分 / 1000 · 按研究优先级排序，不代表买入建议");
+        LinearLayout options = new LinearLayout(this);
+        addScopeButton(options, "全部", scored.size() + pending.size());
+        addScopeButton(options, "已评分", scored.size());
+        addScopeButton(options, "未评分", pending.size());
+        body.addView(options, rowSpacing());
+        List<JSONObject> matches = new ArrayList<>();
+        if (!boardView.equals("未评分")) matches.addAll(scored);
+        if (!boardView.equals("已评分")) matches.addAll(pending);
+        if (matches.isEmpty()) {
+            note("当前范围暂无记录，请切换筛选条件。");
+            return;
+        }
+        int last = (matches.size() - 1) / PAGE_SIZE;
+        boardPage = Math.min(boardPage, last);
+        int start = boardPage * PAGE_SIZE;
+        int end = Math.min(start + PAGE_SIZE, matches.size());
+        note("第 " + (start + 1) + "–" + end + " 只 · 共 " + matches.size() + " 只 · 按全市场名次");
+        for (int i = start; i < end; i++) {
+            JSONObject company = matches.get(i);
+            String id = value(company, "id");
+            JSONObject row = marketRows.get(id);
+            if (row != null) {
+                rowCard(body, value(row, "rank") + "  " + value(row, "name"),
+                    id + " · " + value(row, "industry"), value(row, "score") + " 分",
+                    () -> showMarketDetail(row, market));
+            } else {
+                rowCard(body, value(company, "name"), id + " · " + marketName(company), "未评分",
+                    () -> showUnscored(company));
+            }
+        }
+        if (last > 0) {
+            LinearLayout pages = new LinearLayout(this);
+            addPageButton(pages, "首页", 0, last);
+            addPageButton(pages, "上一页", boardPage - 1, last);
+            addPageButton(pages, "下一页", boardPage + 1, last);
+            addPageButton(pages, "末页", last, last);
+            body.addView(pages, rowSpacing());
+        }
+    }
+
+    private void addScopeButton(LinearLayout bar, String label, int count) {
+        Button option = compactButton(label + "\n" + count, boardView.equals(label));
+        option.setOnClickListener(view -> {
+            boardView = label;
+            boardPage = 0;
+            showBoard();
+        });
+        bar.addView(option, navWidth());
+    }
+
+    private void addPageButton(LinearLayout bar, String label, int page, int last) {
+        Button button = compactButton(label, false);
+        button.setEnabled(page >= 0 && page <= last && page != boardPage);
+        if (!button.isEnabled()) button.setAlpha(0.45f);
+        button.setOnClickListener(view -> {
+            boardPage = page;
+            showBoard();
+        });
+        bar.addView(button, navWidth());
+    }
+
+    private Button compactButton(String label, boolean selected) {
+        Button button = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        button.setText(label);
+        button.setTextSize(14);
+        button.setMinWidth(0);
+        button.setMinimumHeight(dp(48));
+        button.setPadding(dp(2), dp(6), dp(2), dp(6));
+        button.setTextColor(selected ? accent : ink);
+        button.setSelected(selected);
+        button.setBackground(ripple(shape(selected ? soft : surface, selected ? accent : border, 10)));
+        return button;
+    }
+
+    private String unscoredReason(JSONObject company) {
+        if (company == null) return "当期证券名单未收录";
+        String reason = company.optString("unscored_reason", "当期缺少可比输入");
+        return company.optBoolean("st") ? "ST 风险警示 · " + reason : reason;
+    }
+
+    private void showUnscored(JSONObject company) {
+        back = this::showBoard;
+        layout(value(company, "name") + " · 未评分");
+        note(value(company, "id") + " · " + tradeDate);
+        section("未评分原因");
+        note(unscoredReason(company));
+        note("无可比分数不等于零分。请先核对最新公告和财报。");
+        action(body, "打开公司数据", () -> showCompany(company));
     }
 
     private void showMarketSummary() {
@@ -313,6 +387,8 @@ public final class MainActivity extends Activity {
         boardScopes.clear();
         boardScopes.addAll(scopes);
         stOnly = st;
+        boardPage = 0;
+        boardView = "全部";
         getPreferences(MODE_PRIVATE).edit().putStringSet("boardScopes", scopes).putBoolean("stOnly", st).apply();
         showBoard();
     }
@@ -337,9 +413,7 @@ public final class MainActivity extends Activity {
         layout(value(row, "name") + " · 市场观察");
         note(value(row, "security") + " · " + value(row, "industry"));
         line("可比候选排名", value(row, "rank"));
-        line("研究分", value(row, "score") + " 分");
-        line("财务质量分位", value(row, "peer_percentile"));
-        line("估值分位", value(row, "low_pe_percentile"));
+        researchReason(row);
         line("总市值", amount(row, "market_cap_cny", "CNY"));
         line("归母净利 TTM", amount(row, "net_income_ttm_cny", "CNY"));
         line("同业估值样本", value(row, "valuation_peers"));
@@ -507,7 +581,7 @@ public final class MainActivity extends Activity {
             } else {
                 back = () -> showCompany(company);
                 layout(value(company, "name") + " · 主动评测");
-                note(company.optBoolean("st") ? "ST 证券未纳入价值榜评分。" : "快照缺少当前证券的可比输入，暂无法初评。");
+                note(unscoredReason(company));
                 action(body, "连接研究服务获取财报", this::connectionSettings);
             }
             return;
@@ -560,14 +634,23 @@ public final class MainActivity extends Activity {
         back = previous;
         layout(value(company, "name") + " · 快照初评");
         note("行情日 " + tradeDate + " · 同行业比较");
-        line("快照研究分", value(row, "score") + " 分");
-        line("财务质量分位 · 权重 60%", value(row, "peer_percentile"));
-        line("估值分位 · 权重 40%", value(row, "low_pe_percentile"));
+        researchReason(row);
         line("行情时间", value(row, "quote_timestamp_shanghai"));
-        note("财务质量依据行业内 ROE 和净利率，估值依据行业内低 PE 分位。");
-        note("研究简评：结合最新财报、经营现金流和风险做进一步核查。");
         action(body, "查看研究依据", () -> showMarketDetail(row, market));
         action(body, "连接研究服务获取详细评测", this::connectionSettings);
+    }
+
+    private void researchReason(JSONObject row) {
+        body.addView(scoreCard("快照研究分", value(row, "score"), "研究优先级 · 不代表买入建议", true), rowSpacing());
+        section("入榜原因");
+        note(value(row, "reason"));
+        line("财务质量 · 60%", value(row, "quality_percentile") + " 分位 · " + value(row, "peer_count") + " 家");
+        note("净资产收益率 " + amount(row, "roe", "ratio") + " · 净利率 " + amount(row, "net_margin", "ratio"));
+        line("低市盈率 · 40%", value(row, "value_percentile") + " 分位 · " + value(row, "valuation_peers") + " 家");
+        note("市盈率 TTM " + amount(row, "pe_ttm", "multiple") + " · 每股经营现金流 "
+            + amount(row, "operating_cash_per_share", "CNY"));
+        note("财报期 " + value(market, "period") + " · 披露 " + value(row, "disclosed"));
+        note("按行业样本量校正分位，小样本的极端分数向中间收敛。初筛未覆盖全部风险。");
     }
 
     private void showCompany(JSONObject company) {
@@ -587,6 +670,11 @@ public final class MainActivity extends Activity {
             note("资料来源：" + value(profile, "source") + " · 入库时间 " + value(profile, "retrieved_utc"));
         }
         action(body, "主动评测", () -> activeRating(company));
+        if (marketRows.containsKey(id)) {
+            action(body, "查看入榜原因", () -> showQuickRating(company, marketRows.get(id)));
+        } else if (directory.containsKey(id)) {
+            note("未评分 · " + unscoredReason(company));
+        }
         if (!company.isNull("rating_id") || liveResults.has(id)) {
             action(body, "查看已存评测", () -> showRating(company, () -> showCompany(company)));
         }
@@ -677,7 +765,7 @@ public final class MainActivity extends Activity {
             showQuickRating(company, row, previous);
         } else {
             groupsPage(companyName(code), previous);
-            note("当前快照缺少可比研究分。");
+            note(unscoredReason(company));
         }
     }
 
@@ -700,7 +788,7 @@ public final class MainActivity extends Activity {
         if (rating == null) return;
         note("评测日期 " + value(rating, "as_of") + " · 规则 " + value(rating, "rules_version"));
         JSONObject groups = rating.optJSONObject("groups");
-        body.addView(scoreCard("综合评分", value(rating, "overall"),
+        body.addView(scoreCard("综合评分", detailedScore(rating, "overall"),
             "置信状态 · " + label(value(rating, "confidence")), true), rowSpacing());
         LinearLayout dimensions = new LinearLayout(this);
         for (String dimension : new String[]{"quality", "valuation"}) {
@@ -708,7 +796,7 @@ public final class MainActivity extends Activity {
             LinearLayout.LayoutParams size = navWidth();
             if ("quality".equals(dimension)) size.setMarginEnd(dp(8));
             dimensions.addView(scoreCard("quality".equals(dimension) ? "企业质量" : "估值水平",
-                value(group, "score"), "覆盖 " + amount(group, "coverage", "ratio"), false), size);
+                detailedScore(group, "score"), "覆盖 " + amount(group, "coverage", "ratio"), false), size);
         }
         body.addView(dimensions, rowSpacing());
         note("财报期 " + value(rating, "annual_period") + " · 行情日 " + value(rating, "valuation_date"));
@@ -724,6 +812,7 @@ public final class MainActivity extends Activity {
             item.setBackground(shape(riskSurface, riskSurface, 10));
             body.addView(item, rowSpacing());
         }
+        note("详评按企业质量 75%、估值 25% 计算，风险可独立否决。");
         section("研究简评");
         note(summary == null ? "暂缺" : label(value(summary, "assessment")));
         if (acquisitions != null) {
@@ -733,7 +822,7 @@ public final class MainActivity extends Activity {
                     + " · " + value(acquisition, "rows") + " 条");
             }
         }
-        section("分项依据");
+        section("分项依据 · 单项满分 100");
         for (JSONObject factor : objects(rating.optJSONArray("factors"))) {
             String points = value(factor, "points");
             String status = value(factor, "status");
@@ -749,12 +838,17 @@ public final class MainActivity extends Activity {
         }
     }
 
+    String detailedScore(JSONObject source, String key) {
+        if (source == null || source.isNull(key)) return "—";
+        return trim(new BigDecimal(source.optString(key)).movePointRight(1));
+    }
+
     private LinearLayout scoreCard(String name, String value, String detail, boolean primary) {
         LinearLayout card = column();
         pad(card, 12);
         card.setBackground(shape(primary ? soft : surface, border, 12));
         card.addView(text(name, 14, muted, true));
-        card.addView(text("—".equals(value) ? "暂缺" : value + " / 100", primary ? 29 : 19, primary ? accent : ink, true));
+        card.addView(text("—".equals(value) ? "暂缺" : value + " / 1000", primary ? 27 : 16, primary ? accent : ink, true));
         card.addView(text(detail, 12, muted, false));
         return card;
     }

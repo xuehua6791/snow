@@ -5,7 +5,7 @@ import UiButton from './ui/UiButton.vue'
 import UiState from './ui/UiState.vue'
 import UiDisclosure from './ui/UiDisclosure.vue'
 import UiScoreboard from './ui/UiScoreboard.vue'
-import { labels } from './display'
+import { labels, detailedScore } from './display'
 
 type Score = { score: number | null; coverage: number }
 type Result = { security: string; name?: string | null; id?: string; status: string; overall?: number | null; groups?: {quality: Score; valuation: Score} }
@@ -191,6 +191,7 @@ onBeforeUnmount(() => {
       { label: '企业质量', score: details.groups?.quality.score },
       { label: '估值水平', score: details.groups?.valuation.score },
     ]" />
+    <p class="muted">详评按企业质量 75%、估值 25% 计算，风险可独立否决。分项满分 100。</p>
     <p class="muted">财报期 {{ details.annual_period ?? '暂缺' }} · 行情日 {{ details.valuation_date ?? '暂缺' }}</p>
     <UiDisclosure open>
       <template #title>风险提示 · {{ details.risks.length }} 项</template>
@@ -292,8 +293,8 @@ onBeforeUnmount(() => {
         <strong v-else>{{ row.security }}</strong>
         <span class="muted">{{ statusText[row.status] || row.status }}</span>
         <dl v-if="row.groups">
-          <div><dt>综合</dt><dd>{{ row.overall ?? '暂缺' }}</dd></div>
-          <div><dt>质量 / 估值</dt><dd>{{ row.groups.quality.score ?? '暂缺' }} / {{ row.groups.valuation.score ?? '暂缺' }}</dd></div>
+          <div><dt>综合（千分制）</dt><dd>{{ detailedScore(row.overall) }}</dd></div>
+          <div><dt>质量 / 估值</dt><dd>{{ detailedScore(row.groups.quality.score) }} / {{ detailedScore(row.groups.valuation.score) }}</dd></div>
         </dl>
       </li>
     </ul>
