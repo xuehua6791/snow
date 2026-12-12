@@ -3,7 +3,7 @@
 import argparse
 import json
 import sys
-from datetime import date, timezone
+from datetime import timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,12 +12,12 @@ sys.path.insert(0, str(ROOT / "backend"))
 from app.core.config import settings  # noqa: E402
 from app.core.normalize import security_id, utc_now  # noqa: E402
 from app.main import create_app  # noqa: E402
-from app.models import MarketPEBoard, QuoteCapture, RatingRecord  # noqa: E402
+from app.models import MarketPEBoard, RatingRecord  # noqa: E402
 from app.providers.akshare import AKShareProvider  # noqa: E402
 from app.providers.base import Call, FetchError  # noqa: E402
-from app.services.breadth import pe_board_payload  # noqa: E402
 from app.services.explanations import template  # noqa: E402
-from app.services.market_board import ST_NAMES, universe_at  # noqa: E402
+from app.services.market_board import ST_NAMES  # noqa: E402
+from app.services.research_board import research_board  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
@@ -77,11 +77,8 @@ def archive(symbols: list[str], *, refresh_index: bool = False) -> dict:
         if not market_pe or not market_pe.get("entries"):
             raise ValueError("当前源数据库没有已验证的市场 PE 快照")
         recorded = session.get(MarketPEBoard, market_pe["id"])
-        capture = session.get(QuoteCapture, recorded.capture_id)
-        complete = pe_board_payload(session, date.fromisoformat(market_pe["period"]), capture)
-        if complete["entries"][:100] != market_pe["entries"] or complete["ranked"] != market_pe["ranked"]:
-            raise ValueError("基础行情档案无法复现已保存的候选排序")
-        market_pe["entries"] = complete["entries"]
+        market_pe, universe = research_board(session, recorded)
+        skipped = {row["security"]: row for row in market_pe.pop("unscored")}
         endpoints["/value-board"] = board
         endpoints["/market-pe"] = market_pe
         endpoints["/market-screen"] = load(client, "/market-screen", {"limit": 50})
@@ -143,9 +140,6 @@ def archive(symbols: list[str], *, refresh_index: bool = False) -> dict:
                         retained.append(result)
                 data["entries"] = retained
         known = {row["id"]: row for row in directory}
-        universe = universe_at(session)
-        if universe is None:
-            raise ValueError("当前源数据库没有可核验的证券名单")
         catalog = []
         for row in universe.members:
             identity = row["security"]
@@ -158,6 +152,7 @@ def archive(symbols: list[str], *, refresh_index: bool = False) -> dict:
                     "exchange": exchange,
                     "name": row["name"],
                     "st": bool(ST_NAMES.match(row["name"].strip())),
+                    "unscored_reason": skipped.get(identity, {}).get("reason"),
                     "sse_composite": identity in index_members,
                 }
             )

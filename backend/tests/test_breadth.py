@@ -54,3 +54,46 @@ def test_breadth_ranking_is_sector_relative_and_suppresses_tiny_groups():
     assert len(result) == 10
     assert result[0]["security"] == "S00" and result[0]["score"] == 70
     assert result[-1]["score"] == 30
+
+
+def test_research_priority_adjusts_extremes_without_breaking_genuine_ties():
+    from app.services.research_board import prioritize
+
+    def sample(symbol, size):
+        return {
+            "security": symbol,
+            "rank": 9,
+            "peer_count": size,
+            "valuation_peers": size,
+            "peer_percentile": 100,
+            "low_pe_percentile": 100,
+            "score": 100,
+        }
+
+    rows = [sample("A", 10), sample("C", 100), sample("B", 100)]
+    result = prioritize(rows)
+    assert [(row["security"], row["rank"], row["score"]) for row in result] == [
+        ("B", 1, 995),
+        ("C", 1, 995),
+        ("A", 3, 950),
+    ]
+    assert all(row["score"] == 100 and row["rank"] == 9 for row in rows)
+
+
+def test_research_priority_keeps_weights_and_identifies_weak_side():
+    import pytest
+    from app.services.research_board import midpoint, prioritize
+
+    row = {
+        "security": "A",
+        "peer_count": 10,
+        "valuation_peers": 10,
+        "peer_percentile": 100,
+        "low_pe_percentile": 0,
+    }
+    scored = prioritize([row])[0]
+    assert scored["score"] == 590
+    assert "市盈率相对较高" in scored["reason"]
+    assert midpoint(50, 10) == 50
+    with pytest.raises(ValueError):
+        midpoint(100, 9)

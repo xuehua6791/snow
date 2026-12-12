@@ -141,7 +141,9 @@ def rank_rows(candidates: list[dict]) -> list[dict]:
     return sorted(eligible, key=lambda row: (-row["score"], row["security"]))
 
 
-def pe_board_payload(session: Session, period: date, capture: QuoteCapture) -> dict:
+def pe_board_payload(
+    session: Session, period: date, capture: QuoteCapture, *, skipped: dict[str, str] | None = None
+) -> dict:
     started = datetime.fromisoformat(capture.payload["started_utc"])
     archive = archives_at(session, period, started)
     if len(archive) != len(required_periods(period)):
@@ -175,15 +177,21 @@ def pe_board_payload(session: Session, period: date, capture: QuoteCapture) -> d
         capital = numeric(quote, "market_cap")
         if earnings is None or capital is None or capital <= 0:
             reasons["unmatched_financials"] += 1
+            if skipped is not None:
+                skipped[quote.security_id] = "unmatched_financials"
             continue
         matched += 1
         if earnings <= 0:
             reasons["non_positive_ttm_profit"] += 1
+            if skipped is not None:
+                skipped[quote.security_id] = "non_positive_ttm_profit"
             continue
         positive += 1
         candidate = candidates.get(quote.security_id)
         if candidate is None:
             reasons["not_in_financial_screen"] += 1
+            if skipped is not None:
+                skipped[quote.security_id] = "not_in_financial_screen"
             continue
         heads.append(
             {
@@ -197,6 +205,11 @@ def pe_board_payload(session: Session, period: date, capture: QuoteCapture) -> d
             }
         )
     ranked = rank_rows(heads)
+    if skipped is not None:
+        ranked_ids = {row["security"] for row in ranked}
+        for row in heads:
+            if row["security"] not in ranked_ids:
+                skipped[row["security"]] = "insufficient_peers" if row["industry"] else "missing_industry"
     return {
         "method": METHOD,
         "formal": False,
