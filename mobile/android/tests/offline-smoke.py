@@ -105,21 +105,22 @@ def main():
     find("快照初评")
     find("961.54 / 1000")
 
+    check_saved_rating()
+    print("PASS offline scores, sector and ST filters, all-market lookup, quick research and saved rating")
+
+
+def check_saved_rating():
     tap(find("已存评测", kind="android.widget.Button"))
     tap(find("北新建材", "000786"))
     find("北新建材", "评测详情")
     find("综合评分", swipes=1)
     find("714.7 / 1000")
-    find("风险提示", swipes=2)
-    find("研究简评", swipes=2)
-    print(
-        "PASS offline install, scores, sector and ST filters, all-market lookup, "
-        "quick research and saved rating"
-    )
     screenshot = os.environ.get("VC_ANDROID_SCREENSHOT")
     if screenshot:
         image = subprocess.check_output([ADB, "exec-out", "screencap", "-p"], timeout=35)
         Path(screenshot).write_bytes(image)
+    find("风险提示", swipes=2)
+    find("研究简评", swipes=2)
 
 
 if __name__ == "__main__":
