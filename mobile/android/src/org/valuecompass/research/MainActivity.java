@@ -335,6 +335,7 @@ public final class MainActivity extends Activity {
                 value(pick, "badge"), () -> showPickDetail(group, pick, row, market));
         }
         pickRisk(group);
+        action(body, "自定义条件选股 · 价值榜离线档案", () -> localScreen(null, this::showPicks));
         note("规则筛选尚未经过收益回测。交易状态、公告及最新价格需另行核实。");
     }
 
@@ -361,13 +362,130 @@ public final class MainActivity extends Activity {
         if (company != null) action(body, "查看离线公司档案 · " + tradeDate, () -> showCompany(company));
     }
 
+    void localScreen(JSONObject group, Runnable previous) {
+        back = previous;
+        layout("条件选股", true);
+        String scope = group == null ? (boardScopes.isEmpty() ? "全市场" : android.text.TextUtils.join("、", boardScopes))
+            : group.optString("name");
+        note(scope + " · " + tradeDate + " · " + ResearchDisplay.source(market.optJSONObject("captures")));
+        if (group == null && stOnly) {
+            note("ST 仅供风险观察，请返回筛选范围取消「仅看 ST」。");
+            return;
+        }
+        note("财报期 " + value(market, "period") + " · 条件同时满足，留空不限");
+        String[] defaults = {"700", "70", "60", "", "", "10"};
+        EditText[] inputs = new EditText[6];
+        LinearLayout presets = new LinearLayout(this);
+        String[][] templates = {defaults, {"", "80", "", "10", "10", "10"},
+            {"", "70", "80", "", "", "10"}, {"", "", "", "", "", "20"}};
+        String[] titles = {"均衡", "盈利", "低估值", "清空"};
+        for (int i = 0; i < titles.length; i++) {
+            final int preset = i;
+            Button button = compactButton(titles[i], false);
+            button.setOnClickListener(v -> {
+                for (int j = 0; j < inputs.length; j++) inputs[j].setText(templates[preset][j]);
+            });
+            presets.addView(button, navWidth());
+        }
+        body.addView(presets, rowSpacing());
+        for (int i = 0; i < inputs.length; i += 2) {
+            LinearLayout pair = new LinearLayout(this);
+            for (int j = i; j <= i + 1; j++) {
+                LinearLayout field = column();
+                field.setPadding(dp(3), 0, dp(3), 0);
+                field.addView(text(LocalResearch.LABELS[j], 14, ink, true));
+                EditText input = inputs[j] = new EditText(this);
+                input.setSingleLine(true);
+                input.setInputType(InputType.TYPE_CLASS_NUMBER | (j == 5 ? 0 : InputType.TYPE_NUMBER_FLAG_DECIMAL));
+                input.setHint(j == 5 ? "1–100" : "不限");
+                input.setText(getPreferences(MODE_PRIVATE).getString("localFilter" + j, defaults[j]));
+                addInput(field, input);
+                pair.addView(field, navWidth());
+            }
+            body.addView(pair);
+        }
+        android.widget.CheckBox distinct = new android.widget.CheckBox(this);
+        distinct.setText("每个行业只保留最高分");
+        distinct.setTextColor(ink);
+        distinct.setMinimumHeight(dp(48));
+        distinct.setChecked(getPreferences(MODE_PRIVATE).getBoolean("localDistinct", true));
+        body.addView(distinct);
+        TextView error = text("", 14, warning, false);
+        error.setVisibility(View.GONE);
+        body.addView(error);
+        action(body, "按研究分筛选", () -> {
+            String[] values = new String[inputs.length];
+            for (int i = 0; i < values.length; i++) values[i] = inputs[i].getText().toString();
+            try {
+                LocalResearch rules = new LocalResearch(values);
+                android.content.SharedPreferences.Editor editor = getPreferences(MODE_PRIVATE).edit();
+                for (int i = 0; i < values.length; i++) editor.putString("localFilter" + i, values[i]);
+                editor.putBoolean("localDistinct", distinct.isChecked()).apply();
+                localMatches(group, scope, rules, values, distinct.isChecked(), previous);
+            } catch (IllegalArgumentException bad) {
+                error.setText(bad.getMessage());
+                error.setVisibility(View.VISIBLE);
+            }
+        });
+        note("研究分上限 1000，分位上限 100。只筛已评分股票，排除 ST 和已知否决项。预设仅用于研究，未验证收益。");
+    }
+
+    private void localMatches(JSONObject group, String scope, LocalResearch rules, String[] values,
+                              boolean distinct, Runnable previous) {
+        back = () -> localScreen(group, previous);
+        layout("筛选结果", true);
+        Set<String> ids = new HashSet<>(), industries = new HashSet<>();
+        if (group != null) {
+            JSONArray symbols = group.optJSONArray("symbols");
+            for (int i = 0; i < symbols.length(); i++) ids.add(symbols.optString(i));
+        }
+        List<JSONObject> results = new ArrayList<>();
+        int covered = 0, matched = 0;
+        for (JSONObject row : ranked) {
+            String id = row.optString("security");
+            JSONObject company = directory.get(id);
+            if (group == null ? !inScope(company) : !ids.contains(id)) continue;
+            covered++;
+            if (!rules.eligible(row, company, endpoints.optJSONObject("/ratings/" + company.optString("rating_id")))) continue;
+            matched++;
+            if (distinct && !industries.add(row.optString("industry"))) continue;
+            if (results.size() < rules.limit) results.add(row);
+        }
+        note(scope + " · " + tradeDate + " · " + ResearchDisplay.source(market.optJSONObject("captures")));
+        note("已评分 " + covered + (group == null ? "" : "/" + ids.size()) + " · 符合 " + matched + " · 展示 " + results.size());
+        List<String> filters = new ArrayList<>();
+        for (int i = 0; i < 5; i++) if (!values[i].isEmpty()) filters.add(LocalResearch.LABELS[i] + values[i]);
+        if (distinct) filters.add("每行业 1 只");
+        if (!filters.isEmpty()) note(android.text.TextUtils.join(" · ", filters));
+        if (!results.isEmpty()) {
+            JSONArray symbols = new JSONArray();
+            for (JSONObject row : results) symbols.put(row.optString("security"));
+            action(body, "保存展示名单到分组", () -> groups.saveSelection(symbols, tradeDate, () -> { tab = group == null ? "board" : "groups"; localMatches(group, scope, rules, values, distinct, previous); }));
+        }
+        note("按原研究分降序 · 点击查看证据，未覆盖全部风险");
+        listPage(results, (row, position) -> {
+            String id = row.optString("security");
+            rowCard(body, position + "  " + row.optString("name"), id + " · " + row.optString("industry")
+                + "\n质量 " + value(row, "quality_percentile") + " · 低市盈率 " + value(row, "value_percentile"),
+                value(row, "score") + " 分", () -> showQuickRating(directory.get(id), row,
+                    () -> localMatches(group, scope, rules, values, distinct, previous)));
+        }, 0, body);
+    }
+
     private void showBoard() {
         tab = "board";
         back = null;
         layout("价值榜");
         showMarketSummary();
         String scope = boardScopes.isEmpty() ? "全市场" : android.text.TextUtils.join("、", boardScopes);
-        action(body, "筛选 · " + scope + (stOnly ? " · 仅 ST" : ""), this::filters);
+        LinearLayout tools = new LinearLayout(this);
+        Button range = compactButton("筛选 · " + scope + (stOnly ? " · 仅 ST" : ""), false);
+        range.setOnClickListener(v -> filters());
+        tools.addView(range, navWidth());
+        Button screen = compactButton("条件选股", false);
+        screen.setOnClickListener(v -> localScreen(null, this::showBoard));
+        tools.addView(screen, navWidth());
+        body.addView(tools, rowSpacing());
         List<JSONObject> scored = new ArrayList<>();
         List<JSONObject> pending = new ArrayList<>();
         for (JSONObject row : ranked) {

@@ -80,8 +80,20 @@ final class GroupsScreen {
         });
     }
 
+    void saveSelection(JSONArray symbols, String tradeDate, Runnable restore) {
+        try {
+            JSONObject selection = new JSONObject().put("symbols", symbols).put("count", symbols.length())
+                .put("name", "条件选股 " + tradeDate);
+            preview(selection, restore, true);
+        } catch (JSONException invalid) { host.note("名单无法保存"); }
+    }
+
     private void preview(JSONObject imported) {
-        LinearLayout page = host.groupsPage("导入预览", this::importGroup);
+        preview(imported, this::importGroup, false);
+    }
+
+    private void preview(JSONObject imported, Runnable previous, boolean local) {
+        LinearLayout page = host.groupsPage(local ? "保存选股" : "导入预览", previous);
         JSONArray symbols = imported.optJSONArray("symbols");
         host.note("识别 " + symbols.length() + " 只 · 原始 " + imported.optInt("count")
             + " 项 · 跳过或去重 " + (imported.optInt("count") - symbols.length()) + " 项");
@@ -102,7 +114,7 @@ final class GroupsScreen {
                 return;
             }
             try {
-                JSONObject group = new JSONObject().put("name", label).put("symbols", symbols);
+                JSONObject group = new JSONObject().put("groupId", java.util.UUID.randomUUID().toString()).put("name", label).put("symbols", symbols);
                 groups.put(group);
                 storage.edit().putString(GROUPS, groups.toString()).apply();
                 open(group);
@@ -117,6 +129,8 @@ final class GroupsScreen {
         LinearLayout page = host.groupsPage(group.optString("name"), this::show);
         JSONArray symbols = group.optJSONArray("symbols");
         host.note(symbols.length() + " 只 · 按导入顺序保留");
+        host.action(page, "组内条件选股", () -> host.localScreen(group, () -> open(group)));
+        host.action(page, "同花顺收盘复盘", () -> new CloseReview(host, storage, group, () -> open(group)).show());
         host.note("评测数量 · 从分组首只开始");
         EditText count = new EditText(host);
         count.setHint("从分组前多少只开始评测");
