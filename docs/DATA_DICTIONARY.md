@@ -53,3 +53,7 @@
 ## 私有选股档案
 
 data/selections/{ths-export 或 ifind}/YYYY-MM-DD.json 以来源和交易日区分，保留首份成功结果。captures 指向同花顺采集，rows 存候选的研究榜证据，selection.board_id 关联榜单。groups[].available 标记策略数据是否可用，picks[].close 单位元，streak 为连续入选期数，new 无可比前期时省略。review[].pct 为前期候选至本期未复权收盘涨跌百分数，缺价为 null。GET /api/v1/mobile/selections 要求 Bearer 配对，附最近至多 21 期同源 history，未配置或无档案返回 503。
+
+### Android 分组手动收盘记录
+
+本机私有偏好 thsManual1 按分组标识隔离，新建分组生成 UUID，旧分组使用名称和有序股票列表。每期 day 为用户声明的上海交易日，prices 为证券标识到不复权收盘价（元）的映射，正数且最多四位小数。两期任一缺失显示缺少对照。变化比例 = (后价 − 前价) ÷ 前价 × 100%，四舍五入至两位。未计现金分红、送转、费用、停牌或调仓，不能作为收益回测。

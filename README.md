@@ -59,7 +59,7 @@ npm --prefix frontend run build
 
 ## Android 离线安装包
 
-在 Android 8.0 或更新的手机安装签名 APK，从桌面点「价值罗盘」。应用内可以搜索随包收录的公司、查看财报和已存评测、筛选市场研究榜，并粘贴股票代码保存分组和离线初评。打开同花顺分享链接需要联网，在线详评需要配对私有 HTTPS 研究服务。当前版本为 [Android 808](reports/ANDROID_808.md)，底部「选股」可查看[四种选股角度](docs/STOCK_SELECTION.md)，可直接覆盖升级。打开「价值榜 → 全部」可翻到名单末页，点击任意股票查看评分依据或未评分原因。
+在 Android 8.0 或更新的手机安装签名 APK，从桌面点「价值罗盘」。应用内可以搜索随包收录的公司、查看财报和已存评测、筛选市场研究榜，并粘贴股票代码保存分组和离线初评。打开同花顺分享链接需要联网，在线详评需要配对私有 HTTPS 研究服务。当前版本为 [Android 809](reports/ANDROID_809.md)，底部「选股」可查看[四种选股角度](docs/STOCK_SELECTION.md)，可直接覆盖升级。打开「价值榜 → 全部」可翻到名单末页，点击任意股票查看评分依据或未评分原因。
 
 Android 版使用系统原生界面。使用 Linux、JDK 21、Android SDK Platform 35 和 Build Tools 35.0.0 打包。先准备已迁移且有真实研究记录的本地数据库、别名为 `valuecompass` 的签名密钥和密码文件。设置 `JAVA_HOME`、`ANDROID_HOME`、`VC_ANDROID_KEYSTORE` 和 `VC_ANDROID_KEYSTORE_PASSWORD_FILE`。从仓库根目录运行以下命令，替换示例中的本地输出路径。
 
@@ -146,3 +146,9 @@ uv run --locked python -m app.mobile_server
 ### Android 808 选股同步
 
 未部署私有服务可直接看离线档案。启用前阅读[同花顺授权与导入限制](docs/THS_QUOTES.md)及[操作与验证记录](reports/ANDROID_808.md)。仅在一台常驻设备上运行一个每日任务进程。由移动服务负责时在本机 .env 设置 VC_RUN_DAILY_WORKER=true，并保持 VC_QUOTE_PROVIDER=ths，按前述步骤启动 app.mobile_server。仅导入本人有权使用的当日全市场文件。公开 GitHub Actions 只做测试。无可用来源时不会生成新榜。
+
+### 无 iFinD 时使用 Android 809
+
+「价值榜 → 条件选股」在已评分档案内按多个财务条件筛选。先调整板块范围，再选预设或自填条件，点击「按研究分筛选 → 保存展示名单到分组」。也可以在已导入的同花顺分组内点击「组内条件选股」。[筛选规则](docs/STOCK_SELECTION.md)列明了范围与默认阈值。
+
+「分组 → 选择分组 → 同花顺收盘复盘」支持[录入同花顺不复权价格](docs/THS_QUOTES.md)。仅存手机本机最近两次手动记录。此流程无需注册、配对或购买服务，不会更新内置市场档案。
