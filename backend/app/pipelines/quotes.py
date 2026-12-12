@@ -1,4 +1,4 @@
-"""Capture date-stamped Tencent prices and total capitalization as an auditable pair."""
+"""Capture date-stamped prices and total capitalization as an auditable pair."""
 
 import argparse
 import json
@@ -24,6 +24,7 @@ from app.providers.tencent_quotes import (
     TencentQuotes,
     parse_response,
 )
+from app.providers.ths_quotes import FILE, IFIND, SOURCES, read_export, read_ifind
 from app.repositories.observations import ensure_source, revision_digest
 from app.services.market_board import universe_at
 from sqlalchemy import Engine, func, insert, select, text
@@ -31,19 +32,37 @@ from sqlalchemy.orm import Session
 
 
 def save_capture(
-    engine: Engine, day: date, mode: str, scope: str, quotes: list[Quote], summary: dict
+    engine: Engine,
+    day: date,
+    mode: str,
+    scope: str,
+    quotes: list[Quote],
+    summary: dict,
+    *,
+    source: str = SOURCE,
 ) -> dict:
+    publisher, version, price_field, cap_field, unit = {
+        SOURCE: ("腾讯行情", "quote-layout-1", "3", "45", "亿元"),
+        FILE: ("同花顺导入文件", "paired-cny-v1", "不复权价格(元)", "总市值(元)", "元"),
+        IFIND: (
+            "同花顺 iFinD",
+            "close-shares-v1",
+            "ths_close_price_stock",
+            "ths_close_price_stock × ths_total_shares_stock",
+            "元/股 × 股",
+        ),
+    }[source]
     dataset = DATASET_CLOSE if mode == "close" else DATASET_INTRADAY
     identifier = uuid4().hex
     with Session(engine) as session, session.begin():
         if engine.dialect.name == "sqlite":
             session.execute(text("BEGIN IMMEDIATE"))
-        ensure_source(session, SOURCE, "腾讯行情", "quote-layout-1")
-        session.execute(select(Source.id).where(Source.id == SOURCE).with_for_update()).scalar_one()
+        ensure_source(session, source, publisher, version)
+        session.execute(select(Source.id).where(Source.id == source).with_for_update()).scalar_one()
         revisions = (
             select(Observation.security_id, func.max(Observation.revision).label("revision"))
             .where(
-                Observation.source_id == SOURCE,
+                Observation.source_id == source,
                 Observation.dataset == dataset,
                 Observation.period == day,
             )
@@ -60,7 +79,7 @@ def save_capture(
                     & (Observation.revision == revisions.c.revision),
                 )
                 .where(
-                    Observation.source_id == SOURCE,
+                    Observation.source_id == source,
                     Observation.dataset == dataset,
                     Observation.period == day,
                 )
@@ -73,16 +92,16 @@ def save_capture(
                 "close" if mode == "close" else "last": {
                     "value": str(quote.price),
                     "unit": "CNY/share",
-                    "original_field": "3",
+                    "original_field": price_field,
                     "original_unit": "CNY/share",
                 },
                 "market_cap": {
                     "value": str(quote.capital),
                     "unit": "CNY",
-                    "original_field": "45",
-                    "original_unit": "亿元",
+                    "original_field": cap_field,
+                    "original_unit": unit,
                 },
-                "quote_timestamp_shanghai": quote.stamp.isoformat(),
+                "quote_timestamp_shanghai": quote.stamp.isoformat() if quote.stamp else None,
             }
             row = Row(day.isoformat(), day, None, None, mode, quote.raw, values)
             digest = revision_digest(row)
@@ -92,13 +111,16 @@ def save_capture(
                 continue
             if before and (
                 before.retrieved_at >= quote.retrieved_utc
-                or before.values["quote_timestamp_shanghai"] > quote.stamp.isoformat()
+                or (
+                    quote.stamp is not None
+                    and before.values["quote_timestamp_shanghai"] > quote.stamp.isoformat()
+                )
             ):
                 continue
             pending.append(
                 {
                     "security_id": quote.security,
-                    "source_id": SOURCE,
+                    "source_id": source,
                     "dataset": dataset,
                     "natural_key": row.key,
                     "period": day,
@@ -123,7 +145,7 @@ def save_capture(
             **summary,
             "id": identifier,
             "trade_day": day.isoformat(),
-            "source": SOURCE,
+            "source": source,
             "mode": mode,
             "scope": scope,
             "stored": len(pending),
@@ -132,7 +154,7 @@ def save_capture(
         session.add(
             QuoteCapture(
                 id=identifier,
-                source_id=SOURCE,
+                source_id=source,
                 trade_day=day,
                 finished_utc=utc_now(),
                 mode=mode,
@@ -163,7 +185,7 @@ def capture(
 ) -> dict:
     now = datetime.now(TZ)
     if day != now.date() or (mode == "close" and now.time() < POST_CLOSE):
-        raise ValueError("腾讯快照只采集当天，收盘模式须等待上海时间 17:00")
+        raise ValueError("行情快照只采集当天，收盘模式须等待上海时间 17:00")
     with Session(engine) as session:
         universe = universe_at(session)
         known = set(session.scalars(select(Security.id)))
@@ -176,29 +198,37 @@ def capture(
     if not selected or set(selected) - known:
         raise ValueError("行情请求包含未知证券")
     scope = "universe" if identities is None and limit is None else "sample"
-    accepted = []
-    errors = Counter()
-    quotes = TencentQuotes(config.http_timeout, config.request_interval)
-    failed = 0
+    source = SOURCES[config.quote_provider]
     started = utc_now()
-    with requests.Session() as client:
-        for start in range(0, len(selected), MAX_BATCH):
-            batch = selected[start : start + MAX_BATCH]
-            try:
-                body, observed = quotes.request(client, batch)
-                verified, rejected = parse_response(body, batch, day, observed, mode)
-            except (FetchError, UnicodeError) as exc:
-                errors["request_failed"] += len(batch)
-                failed += 1
-                if "429" in str(exc) or "403" in str(exc):
-                    errors["remaining_not_requested"] += len(selected) - start - len(batch)
-                    break
-                continue
-            accepted.extend(verified)
-            errors.update(rejected)
-    first = min((row.stamp for row in accepted), default=None)
-    last = max((row.stamp for row in accepted), default=None)
+    extra = {}
+    errors = Counter()
+    failed = 0
+    if source == FILE:
+        accepted, extra = read_export(config, day, mode, selected)
+    elif source == IFIND:
+        accepted, extra = read_ifind(config, day, mode, selected)
+    else:
+        accepted = []
+        quotes = TencentQuotes(config.http_timeout, config.request_interval)
+        with requests.Session() as client:
+            for start in range(0, len(selected), MAX_BATCH):
+                batch = selected[start : start + MAX_BATCH]
+                try:
+                    body, observed = quotes.request(client, batch)
+                    verified, rejected = parse_response(body, batch, day, observed, mode)
+                except (FetchError, UnicodeError) as exc:
+                    errors["request_failed"] += len(batch)
+                    failed += 1
+                    if "429" in str(exc) or "403" in str(exc):
+                        errors["remaining_not_requested"] += len(selected) - start - len(batch)
+                        break
+                    continue
+                accepted.extend(verified)
+                errors.update(rejected)
+    first = min((row.stamp for row in accepted if row.stamp is not None), default=None)
+    last = max((row.stamp for row in accepted if row.stamp is not None), default=None)
     summary = {
+        **extra,
         "requested": len(selected),
         "accepted": len(accepted),
         "failed_requests": failed,
@@ -209,7 +239,7 @@ def capture(
         "latest_quote_shanghai": last.isoformat() if last else None,
         "accepted_by_exchange": dict(Counter(row.security[:2] for row in accepted)),
     }
-    return save_capture(engine, day, mode, scope, accepted, summary)
+    return save_capture(engine, day, mode, scope, accepted, summary, source=source)
 
 
 def main() -> int:
@@ -233,6 +263,8 @@ def main() -> int:
         result = capture(engine, config, day, args.mode, identities=identities, limit=args.limit)
         print(json.dumps(result, ensure_ascii=True))
         return 0 if result["accepted"] else 1
+    except (FetchError, ValueError) as exc:
+        parser.error(str(exc))
     finally:
         engine.dispose()
 

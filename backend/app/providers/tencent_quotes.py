@@ -34,7 +34,7 @@ CLOSING_FEED_WINDOWS = {
 @dataclass(frozen=True)
 class Quote:
     security: str
-    stamp: datetime
+    stamp: datetime | None
     retrieved_utc: datetime
     price: Decimal
     capital: Decimal

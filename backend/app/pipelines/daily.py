@@ -19,6 +19,7 @@ from app.pipelines.quotes import capture
 from app.providers.akshare import AKShareProvider
 from app.providers.base import Call, FetchError
 from app.providers.catalog import calls
+from app.providers.ths_quotes import SOURCES
 from app.repositories.observations import insert_identity
 from app.services.breadth import build_pe_board
 from app.services.candidate_screen import latest_screen
@@ -121,6 +122,7 @@ def complete_close(session: Session, day: date, members: set[str]) -> dict | Non
     rows = session.scalars(
         select(QuoteCapture)
         .where(
+            QuoteCapture.source_id == SOURCES[settings().quote_provider],
             QuoteCapture.trade_day == day,
             QuoteCapture.mode == "close",
             QuoteCapture.scope == "universe",
@@ -275,7 +277,9 @@ def run(engine: Engine, provider: AKShareProvider, day: date, budget: int, force
                     quote_run = capture(engine, settings(), day, "close")
                 else:
                     report["reused_close_capture"] = True
-                report["quote_capture"] = {key: quote_run[key] for key in ("id", "requested", "accepted")}
+                report["quote_capture"] = {
+                    key: quote_run[key] for key in ("id", "requested", "accepted", "source")
+                }
                 if quote_run["accepted"]:
                     try:
                         with Session(engine) as session, session.begin():

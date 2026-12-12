@@ -403,3 +403,40 @@ def test_research_directory_includes_unscored_and_keeps_capture_membership(isola
         assert missing["total"] == 1 and missing["entries"][0]["score"] is None
         assert client.get(path, params={"offset": -1}).status_code == 422
         assert client.get("/api/v1/market-pe").json()["entries"][0]["score"] == 50
+
+
+def test_ths_synthetic_file_capture_and_source_isolation(isolated_db, tmp_path, monkeypatch):
+    from app.pipelines import quotes
+    from app.providers import ths_quotes
+    from app.providers.base import FetchError
+
+    engine, _, config = isolated_db
+    config = config.model_copy(update={"quote_provider": "ths", "data_dir": tmp_path})
+    ingest_call(engine, FakeProvider([raw()]), IDENTITY, CALL, START, END, False)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 3, 3, 18, tzinfo=tz)
+
+    monkeypatch.setattr(quotes, "datetime", Clock)
+    monkeypatch.setattr(ths_quotes, "utc_now", lambda: datetime(2026, 3, 3, 10))
+    monkeypatch.setattr(quotes, "TencentQuotes", lambda *_: pytest.fail("unexpected fallback"))
+
+    def collect():
+        return quotes.capture(engine, config, date(2026, 3, 3), "close", identities=[IDENTITY])
+
+    with pytest.raises(FetchError):
+        collect()
+    path = tmp_path / "ths" / "2026-03-03-close.csv"
+    path.parent.mkdir()
+    path.write_text(
+        ",".join(ths_quotes.COLUMNS) + "\n000001,2026-03-03 15:00:00,12.34,1234000", encoding="utf-8-sig"
+    )
+    first, second = collect(), collect()
+    assert first["source"] == ths_quotes.FILE and first["stored"] == 1
+    assert second["stored"] == 0 and second["linked"] == 1
+    with Session(engine) as session:
+        record = session.scalar(select(Observation).where(Observation.source_id == ths_quotes.FILE))
+        assert record.values["market_cap"]["value"] == "1234000"
+        assert record.values["close"]["original_field"] == "不复权价格(元)"

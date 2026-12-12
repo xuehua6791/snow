@@ -4,10 +4,12 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
+from app.core.config import settings
 from app.core.normalize import utc_now
 from app.engines.rating import configured_rules, evaluate
 from app.models import Observation, RatingRecord, Security
 from app.providers.tencent_quotes import DATASET_CLOSE, SOURCE
+from app.providers.ths_quotes import SOURCES
 from app.repositories.observations import insert_identity, latest_rows
 from app.services.financial import Metric, calculate, sector_policy
 from app.services.research import CORE, values
@@ -95,15 +97,18 @@ def market_metrics(
     by_day = {}
     vendor_pe = {}
     paired = {}
+    provider = SOURCES[settings().quote_provider]
     for row in observations:
         if row.dataset == DATASET_CLOSE:
-            if row.source_id == SOURCE and row.period_kind == "close":
+            if row.source_id == provider and row.period_kind == "close":
                 paired.setdefault(row.period, row)
             continue
         field = next(iter(row.values)) if row.dataset == "valuation" else "close"
         if field == "pe_ttm":
             vendor_pe.setdefault(row.period, row)
-        if field == "market_cap" or (field == "close" and row.values.get("adjustment") == "unadjusted"):
+        if provider == SOURCE and (
+            field == "market_cap" or (field == "close" and row.values.get("adjustment") == "unadjusted")
+        ):
             by_day.setdefault(row.period, {}).setdefault(field, row)
     for stamp, row in paired.items():
         by_day[stamp] = {"market_cap": row, "close": row}

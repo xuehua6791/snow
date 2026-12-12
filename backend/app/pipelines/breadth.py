@@ -12,6 +12,7 @@ from app.providers.akshare import AKShareProvider
 from app.providers.base import Call
 from app.providers.eastmoney_bj import SOURCE as BJ_SOURCE
 from app.providers.eastmoney_bj import profit_rows
+from app.providers.ths_quotes import SOURCES
 from app.services.breadth import archives_at, build_pe_board, prepare_profit, required_periods, store_profit
 from app.services.ratings import local_date
 from sqlalchemy import Engine, select
@@ -101,6 +102,7 @@ def main():
                     select(QuoteCapture)
                     .where(
                         QuoteCapture.scope == "universe",
+                        QuoteCapture.source_id == SOURCES[config.quote_provider],
                         QuoteCapture.mode == args.mode,
                     )
                     .order_by(QuoteCapture.finished_utc.desc(), QuoteCapture.id)
