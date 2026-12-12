@@ -18,6 +18,7 @@ from app.providers.base import Call, FetchError  # noqa: E402
 from app.services.explanations import template  # noqa: E402
 from app.services.market_board import ST_NAMES  # noqa: E402
 from app.services.research_board import research_board  # noqa: E402
+from app.services.selection import momentum, select_stocks  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
@@ -156,6 +157,8 @@ def archive(symbols: list[str], *, refresh_index: bool = False) -> dict:
                     "sse_composite": identity in index_members,
                 }
             )
+        prices, morning = momentum(session, market_pe)
+        endpoints["/selection"] = select_stocks(market_pe, catalog, endpoints, prices, morning)
     return {
         "schema": 2,
         "metadata": {
