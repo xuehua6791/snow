@@ -12,7 +12,7 @@ helpers = runpy.run_path(str(Path(__file__).with_name("offline-smoke.py")))
 ADB, APP, adb, current_nodes = (
     helpers[name] for name in ("ADB", "APP", "adb", "current_nodes")
 )
-LABELS = {"价值榜", "公司数据", "分组", "已存评测"}
+LABELS = {"价值榜", "选股", "公司数据", "分组", "已存评测"}
 
 
 def bounds(node):
