@@ -11,7 +11,7 @@ Vue 单文件组件存放在 [frontend/src/ui](../../frontend/src/ui)。基础�
 | `UiDisclosure` | 原生 details/summary。用途包括财报、证据、评分分项、条件和回放，标题槽为普通文本 |
 | `UiDialog` | 轻量解释和确认。原生 dialog 提供焦点约束与 Escape，关闭回到触发按钮 |
 | `UiTable` | 真正的行列数据。指定可访问名称、列标题和行标题，代码与企业全名同列。固定行高不用于包含长文字的单元格 |
-| `UiScoreboard` | 综合、企业质量和估值优先读取后端字段。使用 0–100 标度，分数等宽对齐，缺失显示暂缺 |
+| `UiScoreboard` | 详评综合、企业质量和估值使用 detailedScore 将百分制呈现为千分制，单项仍标明满分 100。缺失显示暂缺，数字等宽对齐 |
 | 面板和状态标签 | 使用 panel、metric、badge 的语义样式。风险文字包含级别与原因，否决条件来自现有数据 |
 | `PriceChart` | ECharts 的复用主题与行内可读数据。应有可访问名称，移动端气泡限制在图形内 |
 

@@ -28,4 +28,20 @@
 
 财报收入、净利润、归母净利润、扣非归母净利润对应 `OPERATE_INCOME`、`NETPROFIT`、`PARENT_NETPROFIT`、`DEDUCT_PARENT_NETPROFIT`。总资产、总负债、总权益和归母净资产对应 `TOTAL_ASSETS`、`TOTAL_LIABILITIES`、`TOTAL_EQUITY`、`TOTAL_PARENT_EQUITY`。经营现金流与资本开支使用 `NETCASH_OPERATE`、`CONSTRUCT_LONG_ASSET`。其余源字段见 `backend/app/pipelines/normalize.py`，API 公开每个标准字段对应的 `original_field`、`original_unit` 和 `unit`。
 
-年度期间与累计期间分别标记 `annual`、`cumulative`。余额为 `point_in_time`。本阶段未提取单季度或构建 TTM。披露日与观察日独立。初次历史导入不能恢复数据供应商已覆盖的原始版本；本地从首次观测起留存可见修订。
+年度期间与累计期间分别标记 `annual`、`cumulative`。余额为 `point_in_time`。原基础报表未提取单季度或构建 TTM。市场研究榜另按下文计算滚动利润。披露日与观察日独立。初次历史导入不能恢复数据供应商已覆盖的原始版本；本地从首次观测起留存可见修订。
+
+## 市场研究榜
+
+只读接口 `GET /api/v1/market-research`。首次不传 board_id 时取最近一份，后续固定返回的 id 为 board_id，支持 scope（all、scored、unscored）、query（名称或代码）、offset、limit（1 至 100）。没有存档时返回 null。无法复现原档案前 100 条和总数或缺少对应名单时返回 409。原始 HTTP 接口 /market-pe 维持百分制，安卓包内部同名档案键读取导出后的千分制研究榜。
+
+| 字段 | 含义 |
+|---|---|
+| id、method、universe_id | 源榜 ID、研究方法版本、采集开始时可见的证券名单 ID |
+| trade_day、mode、period | 行情日、盘中或收盘、报告期 |
+| captures.started_utc、earnings | 行情采集开始时间及各期利润来源、归档时间和 ID |
+| universe_size、ranked、total、exclusions | 名单数、可比数、当前筛选命中数、按首个排除原因互斥计数 |
+| entries[].security、rank、score、reason | 证券 ID、全榜名次、千分制研究分、入榜或未评分说明。未评分时 score 为 null，无名次，另有 reason_code |
+| quality_percentile、value_percentile、peer_count、valuation_peers | 调整后的质量与低 PE 分位及对应样本数 |
+| disclosed、quote_timestamp_shanghai、earnings_inputs | 初筛财报披露日、行情时间、与 earnings 顺序对应的归母利润和披露日期。金额单位元，ROE、净利率存比率 |
+
+后续量化研究按 (id, method, security) 关联，同一轮翻页固定名单和方法版本。保留未评分及退市证券的历史记录，不把缺失当零。formal 为 false。12 月 12 日用 11 日档案重算的研究分不能视作 11 日已经发布的信号。用于回测前需另行记录实际生成和可用时间，核验历史成分、停复牌、复权和交易成本，并做样本外验证。
