@@ -200,6 +200,7 @@ public final class MainActivity extends Activity {
             LinearLayout nav = new LinearLayout(this);
             nav.setPadding(dp(8), dp(4), dp(8), dp(4));
             nav.addView(tabButton("价值榜", "board", R.drawable.nav_board, this::showBoard), navWidth());
+            nav.addView(tabButton("选股", "picks", R.drawable.nav_picks, this::showPicks), navWidth());
             nav.addView(tabButton("公司数据", "companies", R.drawable.nav_companies, this::showCompanies), navWidth());
             nav.addView(tabButton("分组", "groups", R.drawable.nav_groups, groups::show), navWidth());
             nav.addView(tabButton("已存评测", "ratings", R.drawable.nav_ratings, this::showRatings), navWidth());
@@ -215,6 +216,82 @@ public final class MainActivity extends Activity {
     private void headerInset(View root, int top) {
         View header = ((LinearLayout) root).getChildAt(0);
         header.setPadding(dp(16), top + dp(10), dp(16), dp(8));
+    }
+
+    private int pickIndex;
+
+    private void showPicks() {
+        tab = "picks";
+        back = null;
+        layout("推荐选股");
+        JSONObject selection = endpoints.optJSONObject("/selection");
+        if (selection == null || !value(market, "id").equals(value(selection, "board_id"))) {
+            note("当前档案没有匹配的选股结果。");
+            return;
+        }
+        List<JSONObject> groups = objects(selection.optJSONArray("groups"));
+        if (groups.isEmpty()) {
+            note("本期没有可用策略。");
+            return;
+        }
+        note(tradeDate + "  ·  " + ResearchDisplay.source(market.optJSONObject("captures"))
+            + "  ·  收盘研究快照");
+        LinearLayout tabs = new LinearLayout(this);
+        for (int i = 0; i < groups.size(); i++) {
+            int index = i;
+            Button choice = compactButton(value(groups.get(i), "label"), i == pickIndex);
+            choice.setOnClickListener(v -> {
+                pickIndex = index;
+                showPicks();
+            });
+            tabs.addView(choice, navWidth());
+        }
+        body.addView(tabs, rowSpacing());
+        JSONObject group = groups.get(pickIndex);
+        LinearLayout intro = column();
+        intro.setBackground(shape(HERO, HERO, 14));
+        pad(intro, 14);
+        intro.addView(text(value(group, "title") + "  ·  " + value(group, "duration"), 18, Color.WHITE, true));
+        intro.addView(text(value(group, "rule"), 14, HERO_MUTED, false));
+        String scope = pickIndex == 0 ? value(metadata, "company_archives") + " 家详评档案"
+            : value(market, "ranked") + " 只可比股票";
+        intro.addView(text(scope + "  ·  符合 " + value(group, "matched") + " 只", 13, HERO_ACCENT, true));
+        body.addView(intro, rowSpacing());
+        note("每个行业取 1 只，最多 5 只。周期仅供跟踪，不代表买入指令。");
+        List<JSONObject> picks = objects(group.optJSONArray("picks"));
+        if (picks.isEmpty()) note("本期缺少可比数据或未达到条件，暂不推荐。");
+        for (JSONObject pick : picks) {
+            String code = value(pick, "security");
+            JSONObject row = marketRows.get(code);
+            if (row == null) continue;
+            rowCard(body, value(row, "name"), code + "  ·  " + value(row, "industry"),
+                value(pick, "badge"), () -> showPickDetail(group, pick, row));
+        }
+        pickRisk(group);
+        note("规则筛选尚未经过收益回测。交易状态、公告及最新价格需另行核实。");
+    }
+
+    private void pickRisk(JSONObject group) {
+        TextView risk = text("复核重点  ·  " + value(group, "warning"), 14, warning, false);
+        risk.setBackground(shape(warningSurface, warningSurface, 10));
+        pad(risk, 12);
+        body.addView(risk, rowSpacing());
+    }
+
+    private void showPickDetail(JSONObject group, JSONObject pick, JSONObject row) {
+        back = this::showPicks;
+        layout(value(row, "name") + " · " + value(group, "title"), true);
+        note("跟踪周期  " + value(group, "duration") + "  ·  " + tradeDate);
+        LinearLayout why = column();
+        why.setBackground(shape(soft, soft, 12));
+        pad(why, 14);
+        why.addView(text("入选理由", 15, accent, true));
+        why.addView(text(value(pick, "why"), 15, ink, false));
+        body.addView(why, rowSpacing());
+        pickRisk(group);
+        researchReason(row);
+        JSONObject company = directory.get(value(row, "security"));
+        if (company != null) action(body, "打开公司数据", () -> showCompany(company));
     }
 
     private void showBoard() {
