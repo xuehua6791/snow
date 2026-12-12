@@ -21,7 +21,7 @@ type Candidate = { security: string; name: string | null; industry: string | nul
 type Screen = { period: string; universe_size: number; covered: number; qualified: number; candidates: Candidate[] }
 type BroadPE = {
   id: string; total: number; universe_size: number; mode: string; trade_day: string; period: string
-  matched_financials: number; positive_pe: number; ranked: number; captures: { accepted: number; requested: number }
+  matched_financials: number; positive_pe: number; ranked: number; captures: { source: string; accepted: number; requested: number }
   earnings: { period: string; source: string }[]; entries: ResearchEntry[]
 }
 type Replay = { status: string; available_snapshots: number; total_return?: number; benchmark_return?: number; periods: unknown[] }
@@ -141,7 +141,7 @@ onMounted(async () => {
           <td class="numeric">{{ row.rank }}</td>
           <th scope="row">
             <UiDialog :label="row.name" :title="row.name + ' · 入榜原因'">
-              <MarketReason :row="row" :earnings="broad.earnings" />
+              <MarketReason :source="broad.captures.source" :day="broad.trade_day" :row="row" :earnings="broad.earnings" />
             </UiDialog>
             <small class="code">{{ row.security }}</small></th>
           <td class="wide-only muted">{{ row.industry }}</td>
@@ -179,7 +179,7 @@ onMounted(async () => {
           <li v-for="row in directory.entries" :key="row.security">
             <UiDisclosure>
               <template #title>{{ row.name }} · {{ row.security }} · {{ row.score == null ? '未评分' : row.score.toFixed(2) + ' 分' }}</template>
-              <MarketReason :row="row" :earnings="broad.earnings" />
+              <MarketReason :source="broad.captures.source" :day="broad.trade_day" :row="row" :earnings="broad.earnings" />
             </UiDisclosure>
           </li>
         </ol>
