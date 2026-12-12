@@ -45,3 +45,7 @@
 | disclosed、quote_timestamp_shanghai、earnings_inputs | 初筛财报披露日、行情时间、与 earnings 顺序对应的归母利润和披露日期。金额单位元，ROE、净利率存比率 |
 
 后续量化研究按 (id, method, security) 关联，同一轮翻页固定名单和方法版本。保留未评分及退市证券的历史记录，不把缺失当零。formal 为 false。12 月 12 日用 11 日档案重算的研究分不能视作 11 日已经发布的信号。用于回测前需另行记录实际生成和可用时间，核验历史成分、停复牌、复权和交易成本，并做样本外验证。
+
+## 配对行情来源
+
+以 captures.source 为准。ths-export:paired-cny-v1 保存声明来源的文件 SHA-256、原始不复权价格、总市值（元）和上海时间。ifind:date_sequence:close-shares-v1 记录 ths_close_price_stock 与 ths_total_shares_stock，采用价格乘股本估算市值，precision 为 day，quote_timestamp_shanghai 留空。tencent 前缀保留历史来源。各来源独立版本化，见[约束](THS_QUOTES.md)。

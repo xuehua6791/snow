@@ -14,3 +14,7 @@
 - 2026-12-12 [Android 805 与网页](../reports/ANDROID_805_RESEARCH.md) 以千分制显示研究优先级，列出收盘档案内 5,582 只证券。2,537 只可查入榜依据，3,045 只列明未评分原因。新增只读接口及[后续量化研究的数据约束](DATA_DICTIONARY.md#市场研究榜)。本次没有上线交易信号。
 
 V1.0 尚未发布。待补正式详评覆盖、长期私有运行、历史数据和样本外校准、安卓实体手机在线验收。接续见 [开发任务流](EXECUTION_PLAN.md)、[V0.8 验证记录](../reports/V0.8_MARKET_COVERAGE.md) 和 [V0.7 集成报告](../reports/INTEGRATED_CANDIDATE.md)。
+
+## Android 806
+
+长高电气的入榜说明已在 Android 模拟器核对。新配对行情默认采用同花顺文件，iFinD 只读日线接口等待免费权限与真实样本验证。无新文件时暂停本批更新。详见 [接入说明](THS_QUOTES.md) 和 [806 报告](../reports/ANDROID_806.md)。未接入券商或自动交易。
