@@ -25,6 +25,7 @@ class DailyWorker:
                 "VC_HTTP_TIMEOUT": str(self.config.http_timeout),
                 "VC_REQUEST_INTERVAL": str(self.config.request_interval),
                 "VC_CACHE_HOURS": str(self.config.cache_hours),
+                "VC_QUOTE_PROVIDER": self.config.quote_provider,
             }
         )
         delay = 15

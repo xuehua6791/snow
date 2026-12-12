@@ -24,6 +24,7 @@ from app.repositories.observations import insert_identity
 from app.services.breadth import build_pe_board
 from app.services.candidate_screen import latest_screen
 from app.services.market_board import make_board
+from app.services.pick_feed import build_feed, publish
 from app.services.ratings import SHANGHAI, local_date
 from sqlalchemy import Engine, func, select, update
 from sqlalchemy.orm import Session
@@ -210,7 +211,9 @@ def targets(session: Session, budget: int, members: set[str], priority: set[str]
 def refresh_security(engine: Engine, provider: AKShareProvider, identity: str, day: date) -> list[dict]:
     flow = []
     start = date(day.year - 3, 1, 1)
-    only = {"profile", "price", "income", "balance", "cashflow", "valuation"}
+    only = {"profile", "income", "balance", "cashflow"}
+    if settings().quote_provider == "tencent":
+        only.update(("price", "valuation"))
     with Session(engine) as session:
         successes = dict(
             session.execute(
@@ -306,6 +309,20 @@ def run(engine: Engine, provider: AKShareProvider, day: date, budget: int, force
             )
         if not mark(engine, day, token, "running", report):
             return {**report, "state": "lease_lost"}
+        config = settings()
+        if report.get("pe_candidate_board_id") and config.quote_provider != "tencent":
+            try:
+                days = trade_days(provider)
+                if day not in days:
+                    raise ValueError("未核实交易日")
+                with Session(engine) as session:
+                    feed, closes = build_feed(
+                        session, report["pe_candidate_board_id"], day, SOURCES[config.quote_provider]
+                    )
+                publish(config.data_dir, feed, closes, max(d for d in days if d < day))
+                report["selection_day"] = day.isoformat()
+            except (ValueError, FetchError, OSError) as exc:
+                report["failures"].append({"dataset": "selection", "message": type(exc).__name__})
         with Session(engine) as session, session.begin():
             entry = make_board(session, market_day=day)
             report.update(
@@ -317,6 +334,8 @@ def run(engine: Engine, provider: AKShareProvider, day: date, budget: int, force
                 }
             )
             state = "published" if entry.publishable else "partial"
+            if config.quote_provider != "tencent" and not report.get("selection_day"):
+                state = "partial"
     except Exception as exc:
         log.exception("Daily update failed for %s", day)
         report["error"] = type(exc).__name__
@@ -337,11 +356,30 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO)
     engine = make_engine(settings())
     provider = AKShareProvider(settings())
+    morning_attempts = {}
     try:
         while True:
             try:
                 days = trade_days(provider)
-                latest = update_candidate(days, datetime.now(SHANGHAI))
+                now = datetime.now(SHANGHAI)
+                if (
+                    args.watch
+                    and settings().quote_provider == "ths"
+                    and now.date() in days
+                    and clock_time(9, 50) <= now.time() < clock_time(11, 30)
+                    and morning_attempts.get(now.date(), 0) < 3
+                ):
+                    path = settings().data_dir / "ths" / f"{now.date()}-intraday.csv"
+                    if path.exists():
+                        morning_attempts[now.date()] = morning_attempts.get(now.date(), 0) + 1
+                        try:
+                            with Session(engine) as session, session.begin():
+                                refresh_universe(session)
+                            capture(engine, settings(), now.date(), "intraday")
+                            morning_attempts[now.date()] = 3
+                        except (FetchError, ValueError):
+                            log.warning("盘中同花顺文件不可用")
+                latest = update_candidate(days, now)
                 if args.date and (not latest or args.date > latest or args.date not in days):
                     parser.error("指定日期需为交易日，且已过上海时间 17:00")
                 selected = args.date or latest

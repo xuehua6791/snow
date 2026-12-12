@@ -193,7 +193,8 @@ def test_mobile_directory_and_rating_are_authenticated_and_preserve_missing_inpu
         assert data["rating"]["security"] == IDENTITY and data["rating"]["overall"] is None
         assert {row["status"] for row in data["acquisitions"]} == {"failed"}
         assert "listed_name_risk_warning" in [risk["code"] for risk in data["rating"]["risks"]]
-        assert len(attempts) == 6
+        assert len(attempts) == 4
+        assert {dataset for _, dataset in attempts} == {"profile", "income", "balance", "cashflow"}
 
 
 def test_rating_batch_resumes_and_keeps_historical_evidence_cutoff(isolated_db):
@@ -440,3 +441,80 @@ def test_ths_synthetic_file_capture_and_source_isolation(isolated_db, tmp_path, 
         record = session.scalar(select(Observation).where(Observation.source_id == ths_quotes.FILE))
         assert record.values["market_cap"]["value"] == "1234000"
         assert record.values["close"]["original_field"] == "不复权价格(元)"
+
+
+def test_private_selection_feed(isolated_db, tmp_path):
+    """Synthetic universe and THS-format observations only."""
+    from decimal import Decimal
+
+    from app.models import QuoteCapture
+    from app.pipelines.quotes import save_capture
+    from app.providers.tencent_quotes import TZ, Quote
+    from app.providers.ths_quotes import FILE, TENCENT
+    from app.services.breadth import build_pe_board, store_profit
+    from app.services.candidate_screen import store_screen
+    from app.services.pick_feed import build_feed, publish
+
+    engine, _, config = isolated_db
+    config = config.model_copy(
+        update={"mobile_token": SecretStr("testing"), "quote_provider": "ths", "data_dir": tmp_path}
+    )
+    members = [
+        {"security": f"SZ.{i:06}", "name": f"模拟{i}", "name_risk_warning": False} for i in range(1, 12)
+    ]
+    with Session(engine) as session, session.begin():
+        universe = keep_universe(session, members, "fixture", STAMP)
+        store_screen(
+            session,
+            PERIOD,
+            universe,
+            STAMP,
+            {
+                "candidates": [
+                    {**m, "industry": "模拟行业", "roe": str(11 - i), "net_margin": "0.2"}
+                    for i, m in enumerate(members)
+                ]
+            },
+        )
+        store_profit(
+            session,
+            PERIOD,
+            STAMP,
+            "fixture",
+            {m["security"]: {"disclosed": "2026-02-28", "parent_net_income_cny": "10"} for m in members},
+            {},
+        )
+    path = "/api/v1/mobile/selections"
+    headers = {"Authorization": "Bearer testing"}
+    with TestClient(create_app(config, mobile_only=True)) as client:
+        assert client.get(path).status_code == 401
+        assert client.get(path, headers=headers).status_code == 503
+        for d in (3, 4):
+            stamp = datetime(2026, 3, d, 15, tzinfo=TZ)
+            quotes = [
+                Quote(m["security"], stamp, datetime(2026, 3, d, 7), Decimal(d + 7), Decimal(100 + i), {})
+                for i, m in enumerate(members)
+            ]
+            cap = save_capture(
+                engine,
+                stamp.date(),
+                "close",
+                "universe",
+                quotes,
+                {"started_utc": f"2026-03-0{d}T07:00:00", "accepted": 11, "requested": 11},
+                source=FILE,
+            )
+            with Session(engine) as session, session.begin():
+                board = build_pe_board(session, PERIOD, session.get(QuoteCapture, cap["id"]))
+                with pytest.raises(ValueError):
+                    build_feed(session, board.id, stamp.date(), TENCENT)
+                feed, closes = build_feed(session, board.id, stamp.date(), FILE)
+            publish(tmp_path, feed, closes, date(2026, 3, d - 1))
+            publish(tmp_path, feed, {}, date(2026, 3, d - 1))
+        data = client.get(path, headers=headers).json()
+        assert len(data["history"]) == 2
+        groups = data["selection"]["groups"]
+        assert not groups[3]["available"]
+        assert groups[1]["picks"][0]["streak"] == 2
+        assert groups[1]["review"][0]["pct"] == 10
+        assert data["captures"]["source"] == FILE

@@ -3,7 +3,7 @@
 from app.core.config import settings
 from app.main import create_app
 
-app = create_app(settings().model_copy(update={"run_daily_worker": False}), mobile_only=True)
+app = create_app(settings(), mobile_only=True)
 
 if __name__ == "__main__":
     import uvicorn

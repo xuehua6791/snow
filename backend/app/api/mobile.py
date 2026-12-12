@@ -77,8 +77,13 @@ def rate(symbol: str, request: Request, session: Database):
         selected = [
             call
             for call in calls(identity, start, today, quote_start, today)
-            if call.dataset in {"profile", "income", "balance", "cashflow", "price"}
-            or (call.dataset == "valuation" and call.variant == "market_cap")
+            if call.dataset in {"profile", "income", "balance", "cashflow"}
+            or (
+                config.quote_provider == "tencent"
+                and (
+                    call.dataset == "price" or (call.dataset == "valuation" and call.variant == "market_cap")
+                )
+            )
         ]
         acquisitions = []
         for call in selected:
@@ -118,3 +123,40 @@ for path, endpoint, method, status in (
     router.add_api_route(
         path, endpoint, methods=[method], status_code=status, dependencies=[Depends(authorize)]
     )
+
+
+@router.get("/selections", dependencies=[Depends(authorize)])
+def selection_feed(request: Request):
+    import json
+
+    from app.providers.ths_quotes import SOURCES
+    from app.services.pick_feed import history
+
+    config = request.app.state.config
+    source = SOURCES[config.quote_provider]
+    files = history(config.data_dir, source)
+    if not files:
+        raise HTTPException(503, "尚无同花顺收盘选股")
+    latest = json.loads(files[0].read_text("utf-8"))
+    if latest["captures"]["source"] != source:
+        raise HTTPException(503, "来源不匹配")
+    recent = []
+    for path in files[:21]:
+        record = json.loads(path.read_text("utf-8"))
+        if record["captures"]["source"] != source:
+            continue
+        recent.append(
+            {
+                "day": record["trade_day"],
+                "groups": [
+                    {
+                        "label": g["label"],
+                        "available": g["available"],
+                        "names": [record["rows"][p["security"]]["name"] for p in g["picks"]],
+                        "returns": [r["pct"] for r in g.get("review", []) if r["pct"] is not None],
+                    }
+                    for g in record["selection"]["groups"]
+                ],
+            }
+        )
+    return {**latest, "history": recent}
