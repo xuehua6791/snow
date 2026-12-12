@@ -59,7 +59,7 @@ npm --prefix frontend run build
 
 ## Android 离线安装包
 
-在 Android 8.0 或更新的手机安装签名 APK，从桌面点「价值罗盘」。应用内可以搜索随包收录的公司、查看财报和已存评测、筛选市场研究榜，并粘贴股票代码保存分组和离线初评。打开同花顺分享链接需要联网，在线详评需要配对私有 HTTPS 研究服务。当前版本为 [Android 807](reports/ANDROID_807.md)，底部「选股」可查看[四种选股角度](docs/STOCK_SELECTION.md)，可直接覆盖升级。打开「价值榜 → 全部」可翻到名单末页，点击任意股票查看评分依据或未评分原因。
+在 Android 8.0 或更新的手机安装签名 APK，从桌面点「价值罗盘」。应用内可以搜索随包收录的公司、查看财报和已存评测、筛选市场研究榜，并粘贴股票代码保存分组和离线初评。打开同花顺分享链接需要联网，在线详评需要配对私有 HTTPS 研究服务。当前版本为 [Android 808](reports/ANDROID_808.md)，底部「选股」可查看[四种选股角度](docs/STOCK_SELECTION.md)，可直接覆盖升级。打开「价值榜 → 全部」可翻到名单末页，点击任意股票查看评分依据或未评分原因。
 
 Android 版使用系统原生界面。使用 Linux、JDK 21、Android SDK Platform 35 和 Build Tools 35.0.0 打包。先准备已迁移且有真实研究记录的本地数据库、别名为 `valuecompass` 的签名密钥和密码文件。设置 `JAVA_HOME`、`ANDROID_HOME`、`VC_ANDROID_KEYSTORE` 和 `VC_ANDROID_KEYSTORE_PASSWORD_FILE`。从仓库根目录运行以下命令，替换示例中的本地输出路径。
 
@@ -135,10 +135,14 @@ uv run --locked python -m app.pipelines.market universe
 uv run --locked python -m app.mobile_server
 ```
 
-该进程默认只在 `127.0.0.1:3001` 提供带密钥的名单和个股评测端点。用已有私有 HTTPS 入口连接此端口。手机在「公司数据 → 连接研究服务」填写 HTTPS 根地址和密钥。密钥仅在当前 App 会话中使用，评测快照可在手机上保存。后台更新需保持服务进程运行。发行记录见 [Android 市场研究版验收](reports/ANDROID_MARKET_RESEARCH.md)。
+该进程默认只在 `127.0.0.1:3001` 提供带密钥的名单、选股及评测端点。用已有私有 HTTPS 入口连接此端口。手机在「公司数据 → 连接研究服务」填写 HTTPS 根地址和密钥。默认密钥仅在当前 App 会话中使用，勾选记住后由 Android Keystore 保护，评测快照可在手机上保存。后台更新需保持服务进程运行。发行记录见 [Android 市场研究版验收](reports/ANDROID_MARKET_RESEARCH.md)。
 
 ## 同花顺分组与收盘研究
 
 在安卓的「分组 → 导入分组」粘贴同花顺公开分组的完整链接，保留 `#` 及后面内容。确认证券数量后保存到手机，可选择按原顺序取前多少只进行批量初评。配对研究服务后可按该服务的已入库数据运行详细批量评测。网页研究工作台也支持相同格式的公开分组链接。
 
 收盘任务在上海时间 17:00 后运行。完成且覆盖相同证券的收盘行情可同日复用。允许部分或失败任务在 15 和 45 分钟后重试，最多三次。首次真实覆盖、正式榜发布门槛与剩余限制见 [V0.9 验收记录](reports/V0.9_CLOSE_AND_GROUPS.md)。
+
+### Android 808 选股同步
+
+未部署私有服务可直接看离线档案。启用前阅读[同花顺授权与导入限制](docs/THS_QUOTES.md)及[操作与验证记录](reports/ANDROID_808.md)。仅在一台常驻设备上运行一个每日任务进程。由移动服务负责时在本机 .env 设置 VC_RUN_DAILY_WORKER=true，并保持 VC_QUOTE_PROVIDER=ths，按前述步骤启动 app.mobile_server。仅导入本人有权使用的当日全市场文件。公开 GitHub Actions 只做测试。无可用来源时不会生成新榜。

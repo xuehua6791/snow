@@ -49,3 +49,7 @@
 ## 配对行情来源
 
 以 captures.source 为准。ths-export:paired-cny-v1 保存声明来源的文件 SHA-256、原始不复权价格、总市值（元）和上海时间。ifind:date_sequence:close-shares-v1 记录 ths_close_price_stock 与 ths_total_shares_stock，采用价格乘股本估算市值，precision 为 day，quote_timestamp_shanghai 留空。tencent 前缀保留历史来源。各来源独立版本化，见[约束](THS_QUOTES.md)。
+
+## 私有选股档案
+
+data/selections/{ths-export 或 ifind}/YYYY-MM-DD.json 以来源和交易日区分，保留首份成功结果。captures 指向同花顺采集，rows 存候选的研究榜证据，selection.board_id 关联榜单。groups[].available 标记策略数据是否可用，picks[].close 单位元，streak 为连续入选期数，new 无可比前期时省略。review[].pct 为前期候选至本期未复权收盘涨跌百分数，缺价为 null。GET /api/v1/mobile/selections 要求 Bearer 配对，附最近至多 21 期同源 history，未配置或无档案返回 503。
