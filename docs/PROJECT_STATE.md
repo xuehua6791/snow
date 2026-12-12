@@ -10,5 +10,6 @@
 
 - 2026-12-11 收盘配对行情覆盖 5,582 只，收盘研究榜 2,537 只（北交所 203 只）。同花顺真实 63 股分组导入与批量接口已验证，安卓 803 加入原生分组。正式详评覆盖 0.11%，未发布。见 [V0.9 验收记录](../reports/V0.9_CLOSE_AND_GROUPS.md)。
 - Web 与 PWA 已建立统一浅深主题和移动端组件。四种手机宽度及桌面已在 Chromium 验证。见 [界面验收](design/UI_ACCEPTANCE.md) 与 [第三方设计及量化参考](design/THIRD_PARTY_REFERENCES.md)。
+- Android 804 已将底部导航、数据卡片与系统浅深主题落实到原生 APK。沿用 803 签名和收盘数据档案。见 [安装入口及 Android 验证记录](../reports/ANDROID_NATIVE_UI_804.md)。
 
 V1.0 尚未发布。待补正式详评覆盖、长期私有运行、历史数据和样本外校准、安卓实体手机在线验收。接续见 [开发任务流](EXECUTION_PLAN.md)、[V0.8 验证记录](../reports/V0.8_MARKET_COVERAGE.md) 和 [V0.7 集成报告](../reports/INTEGRATED_CANDIDATE.md)。

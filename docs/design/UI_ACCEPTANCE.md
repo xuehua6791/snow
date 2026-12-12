@@ -35,4 +35,4 @@ node frontend/tests/design-smoke.mjs
 
 ## 验收范围
 
-本轮验证实际 Chromium 渲染，手机尺寸由浏览器模拟。Android 实机、iOS Safari、系统级屏幕阅读器、低端 Android 真机性能和弱网耗时本轮未测。离线检查覆盖已打开的研究工作台，首次断网加载仍依赖此前缓存的页面和资源。本轮修改 Vue Web/PWA，独立原生 Android APK 未重新打包。市场覆盖、正式榜、长期更新与历史回测仍按原有业务验收条件执行。
+本轮验证实际 Chromium 渲染，手机尺寸由浏览器模拟。Android 实机、iOS Safari、系统级屏幕阅读器、低端 Android 真机性能和弱网耗时本轮未测。离线检查覆盖已打开的研究工作台，首次断网加载仍依赖此前缓存的页面和资源。安卓安装版独立发布，见 [原生 804 界面验收](../../reports/ANDROID_NATIVE_UI_804.md)。市场覆盖、正式榜、长期更新与历史回测仍按原有业务验收条件执行。
