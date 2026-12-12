@@ -1,4 +1,4 @@
-"""Navigate the 807 selection tabs on a device with the December 11 snapshot."""
+"""Navigate the 807+ selection tabs on a device with the December 11 snapshot."""
 
 import runpy
 from pathlib import Path

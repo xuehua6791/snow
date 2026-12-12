@@ -28,6 +28,10 @@ final class MobileResearch {
         return "https://" + uri.getRawAuthority();
     }
 
+    static JSONObject selections(String origin, String token) throws Exception {
+        return request(origin, token, "/selections", false);
+    }
+
     static JSONObject rate(String origin, String token, String security) throws Exception {
         if (!security.matches("(?:SH|SZ|BJ)\\.[0-9]{6}")) throw new Failure("证券代码无效");
         JSONObject result = request(origin, token, "/securities/" + security + "/rate", true);

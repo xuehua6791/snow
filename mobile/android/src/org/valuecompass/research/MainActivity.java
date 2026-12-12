@@ -58,6 +58,10 @@ public final class MainActivity extends Activity {
     private String boardView = "全部";
     private int boardPage;
     private String searchText = "";
+    private JSONObject synced;
+    private boolean syncing;
+    private String syncState = "仅同步同花顺 · 未配对，保留离线档案";
+    private long checked;
     private String serverUrl = "";
     private String serverToken = "";
     private boolean ratingInProgress;
@@ -124,8 +128,16 @@ public final class MainActivity extends Activity {
             for (JSONObject item : objects(directory)) byIdentity.put(item.getString("id"), item);
             Map<String, JSONObject> byScore = new HashMap<>();
             for (JSONObject item : sorted) byScore.put(item.getString("security"), item);
+            JSONObject cached = PickSync.load(this, info.optString("quote_trade_day"));
+            String[] pair = PickSync.restore(this);
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
+                synced = cached;
+                if (pair != null) {
+                    serverUrl = pair[0];
+                    serverToken = pair[1];
+                    syncState = "已记住配对 · 仅同步同花顺";
+                } else if (cached != null) syncState = "未配对 · 显示上次同步";
                 endpoints = views;
                 companies = directory;
                 metadata = info;
@@ -200,7 +212,7 @@ public final class MainActivity extends Activity {
             LinearLayout nav = new LinearLayout(this);
             nav.setPadding(dp(8), dp(4), dp(8), dp(4));
             nav.addView(tabButton("价值榜", "board", R.drawable.nav_board, this::showBoard), navWidth());
-            nav.addView(tabButton("选股", "picks", R.drawable.nav_picks, this::showPicks), navWidth());
+            nav.addView(tabButton("选股", "picks", R.drawable.nav_picks, this::enterPicks), navWidth());
             nav.addView(tabButton("公司数据", "companies", R.drawable.nav_companies, this::showCompanies), navWidth());
             nav.addView(tabButton("分组", "groups", R.drawable.nav_groups, groups::show), navWidth());
             nav.addView(tabButton("已存评测", "ratings", R.drawable.nav_ratings, this::showRatings), navWidth());
@@ -220,11 +232,51 @@ public final class MainActivity extends Activity {
 
     private int pickIndex;
 
+    private void enterPicks() {
+        if (!serverUrl.isEmpty() && !syncing && (checked == 0 || android.os.SystemClock.elapsedRealtime() - checked > 900000))
+            refreshPicks();
+        else showPicks();
+    }
+
+    private void refreshPicks() {
+        if (syncing) return;
+        if (serverUrl.isEmpty()) { connectionSettings(); return; }
+        String origin = serverUrl, secret = serverToken;
+        syncing = true;
+        checked = android.os.SystemClock.elapsedRealtime();
+        syncState = "正在检查同花顺收盘选股…";
+        showPicks();
+        new Thread(() -> {
+            JSONObject result = null;
+            String message;
+            try {
+                JSONObject data = MobileResearch.selections(origin, secret);
+                boolean saved = PickSync.save(this, data, tradeDate);
+                result = PickSync.load(this, tradeDate);
+                message = saved ? "同花顺收盘选股已同步" : "暂无更新 · 保留上次结果";
+            } catch (MobileResearch.Failure error) {
+                message = error.getMessage().contains("配对密钥") ? "配对失效 · 保留上次结果" : "暂无可用同花顺更新 · 保留上次结果";
+            } catch (Exception error) {
+                message = "网络或档案校验失败 · 保留上次结果";
+            }
+            JSONObject fresh = result;
+            String state = message;
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                syncing = false;
+                if (fresh != null) synced = fresh;
+                syncState = state;
+                if ("picks".equals(tab) && back == null) showPicks();
+            });
+        }, "pick-sync").start();
+    }
+
     private void showPicks() {
         tab = "picks";
         back = null;
         layout("推荐选股");
-        JSONObject selection = endpoints.optJSONObject("/selection");
+        JSONObject market = synced == null ? this.market : synced;
+        JSONObject selection = synced == null ? endpoints.optJSONObject("/selection") : synced.optJSONObject("selection");
         if (selection == null || !value(market, "id").equals(value(selection, "board_id"))) {
             note("当前档案没有匹配的选股结果。");
             return;
@@ -234,8 +286,21 @@ public final class MainActivity extends Activity {
             note("本期没有可用策略。");
             return;
         }
-        note(tradeDate + "  ·  " + ResearchDisplay.source(market.optJSONObject("captures"))
-            + "  ·  收盘研究快照");
+        note(value(market, "trade_day") + "  ·  " + ResearchDisplay.source(market.optJSONObject("captures"))
+            + (synced == null ? "  ·  离线档案" : "  ·  收盘选股"));
+        LinearLayout controls = new LinearLayout(this);
+        Button refresh = compactButton("刷新", false);
+        refresh.setOnClickListener(v -> refreshPicks());
+        refresh.setEnabled(!syncing);
+        Button connect = compactButton("配对", false);
+        connect.setOnClickListener(v -> connectionSettings());
+        connect.setEnabled(!syncing);
+        Button history = compactButton("复盘", false);
+        history.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("入选变化与历史")
+            .setMessage(PickSync.review(synced, pickIndex)).setPositiveButton("关闭", null).show());
+        for (Button button : new Button[]{refresh, history, connect}) controls.addView(button, navWidth());
+        body.addView(controls, rowSpacing());
+        note(syncState);
         LinearLayout tabs = new LinearLayout(this);
         for (int i = 0; i < groups.size(); i++) {
             int index = i;
@@ -253,19 +318,21 @@ public final class MainActivity extends Activity {
         pad(intro, 14);
         intro.addView(text(value(group, "title") + "  ·  " + value(group, "duration"), 18, Color.WHITE, true));
         intro.addView(text(value(group, "rule"), 14, HERO_MUTED, false));
-        String scope = pickIndex == 0 ? value(metadata, "company_archives") + " 家详评档案"
+        String scope = pickIndex == 0 ? (synced == null ? value(metadata, "company_archives") + " 家详评档案" : value(market, "archives") + " 家利润表档案")
             : value(market, "ranked") + " 只可比股票";
         intro.addView(text(scope + "  ·  符合 " + value(group, "matched") + " 只", 13, HERO_ACCENT, true));
         body.addView(intro, rowSpacing());
         note("每个行业取 1 只，最多 5 只。周期仅供跟踪，不代表买入指令。");
         List<JSONObject> picks = objects(group.optJSONArray("picks"));
-        if (picks.isEmpty()) note("本期缺少可比数据或未达到条件，暂不推荐。");
+        if (!group.optBoolean("available", true)) note("缺少同日同源盘中报价，短期策略暂停。");
+        else if (picks.isEmpty()) note("本期缺少可比数据或未达到条件，暂不推荐。");
         for (JSONObject pick : picks) {
             String code = value(pick, "security");
-            JSONObject row = marketRows.get(code);
+            JSONObject row = synced == null ? marketRows.get(code) : market.optJSONObject("rows").optJSONObject(code);
             if (row == null) continue;
-            rowCard(body, value(row, "name"), code + "  ·  " + value(row, "industry"),
-                value(pick, "badge"), () -> showPickDetail(group, pick, row));
+            String change = !pick.has("new") ? "" : pick.optBoolean("new") ? " · 新入选" : " · 连续 " + pick.optInt("streak") + " 期";
+            rowCard(body, value(row, "name"), code + "  ·  " + value(row, "industry") + change,
+                value(pick, "badge"), () -> showPickDetail(group, pick, row, market));
         }
         pickRisk(group);
         note("规则筛选尚未经过收益回测。交易状态、公告及最新价格需另行核实。");
@@ -278,10 +345,10 @@ public final class MainActivity extends Activity {
         body.addView(risk, rowSpacing());
     }
 
-    private void showPickDetail(JSONObject group, JSONObject pick, JSONObject row) {
+    private void showPickDetail(JSONObject group, JSONObject pick, JSONObject row, JSONObject board) {
         back = this::showPicks;
         layout(value(row, "name") + " · " + value(group, "title"), true);
-        note("跟踪周期  " + value(group, "duration") + "  ·  " + tradeDate);
+        note("跟踪周期  " + value(group, "duration") + "  ·  " + value(board, "trade_day"));
         LinearLayout why = column();
         why.setBackground(shape(soft, soft, 12));
         pad(why, 14);
@@ -289,9 +356,9 @@ public final class MainActivity extends Activity {
         why.addView(text(value(pick, "why"), 15, ink, false));
         body.addView(why, rowSpacing());
         pickRisk(group);
-        researchReason(row);
+        researchReason(row, board);
         JSONObject company = directory.get(value(row, "security"));
-        if (company != null) action(body, "打开公司数据", () -> showCompany(company));
+        if (company != null) action(body, "查看离线公司档案 · " + tradeDate, () -> showCompany(company));
     }
 
     private void showBoard() {
@@ -625,10 +692,20 @@ public final class MainActivity extends Activity {
         token.setSingleLine(true);
         token.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         token.setHint("配对密钥");
-        token.setText(serverToken);
+
         form.addView(token);
+        android.widget.CheckBox remember = new android.widget.CheckBox(this);
+        remember.setText("加密记住配对，进入选股时自动检查");
+        form.addView(remember);
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("研究服务")
-            .setView(form).setNegativeButton("取消", null).setPositiveButton("配对", null).create();
+            .setView(form).setNegativeButton("取消", null).setNeutralButton("解除", (d, which) -> {
+                PickSync.forget(this);
+                serverUrl = serverToken = "";
+                syncState = "已解除配对 · 保留上次结果";
+                if ("picks".equals(tab)) showPicks();
+                else if ("groups".equals(tab)) groups.show();
+                else showCompanies();
+            }).setPositiveButton("配对", null).create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
             String secret = token.getText().toString().trim();
             try {
@@ -638,7 +715,16 @@ public final class MainActivity extends Activity {
                 }
                 serverUrl = MobileResearch.origin(address.getText().toString());
                 serverToken = secret;
+                checked = 0;
+                PickSync.forget(this);
+                if (remember.isChecked()) {
+                    try { PickSync.remember(this, serverUrl, secret); }
+                    catch (Exception error) {
+                        android.widget.Toast.makeText(this, "加密存储不可用，仅本次连接", android.widget.Toast.LENGTH_LONG).show();
+                    }
+                }
                 dialog.dismiss();
+                if ("picks".equals(tab)) { refreshPicks(); return; }
                 if (back != null) back.run();
                 else if ("groups".equals(tab)) groups.show();
                 else showCompanies();
@@ -714,7 +800,10 @@ public final class MainActivity extends Activity {
         action(body, "连接研究服务获取详细评测", this::connectionSettings);
     }
 
-    private void researchReason(JSONObject row) {
+    private void researchReason(JSONObject row) { researchReason(row, market); }
+
+    private void researchReason(JSONObject row, JSONObject market) {
+        String tradeDate = value(market, "trade_day");
         note(value(row, "security") + "  ·  " + value(row, "industry") + "  ·  " + tradeDate);
         LinearLayout summary = column();
         summary.setBackground(shape(HERO, HERO, 14));
@@ -767,7 +856,7 @@ public final class MainActivity extends Activity {
         }
         body.addView(facts, rowSpacing());
         note("同行样本越小，极端分位越向中间收敛。初筛未覆盖全部风险。");
-        addEvidence(row);
+        addEvidence(row, market);
     }
 
     private void dimension(String title, String weight, JSONObject row, String key, String peers,
@@ -810,7 +899,7 @@ public final class MainActivity extends Activity {
         parent.addView(pair, navWidth());
     }
 
-    private void addEvidence(JSONObject row) {
+    private void addEvidence(JSONObject row, JSONObject market) {
         LinearLayout details = column();
         details.setVisibility(View.GONE);
         details.setBackground(card());
