@@ -68,6 +68,9 @@ def main():
     find("盈利能力", "持续")
     capture("reason.png")
     find("归母净利 TTM", swipes=3)
+    tap(find("展开计算依据", swipes=2))
+    find("归母净利 TTM", "3454673606.56", swipes=3)
+    tap(find("收起计算依据"))
 
     tap(find("价值榜", kind="android.widget.Button"))
     tap(find("未评分", "3045"))

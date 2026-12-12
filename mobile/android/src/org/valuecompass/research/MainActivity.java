@@ -147,6 +147,10 @@ public final class MainActivity extends Activity {
     }
 
     private void layout(String title) {
+        layout(title, false);
+    }
+
+    private void layout(String title, boolean compactBack) {
         View focused = getCurrentFocus();
         if (focused instanceof EditText) {
             getSystemService(InputMethodManager.class).hideSoftInputFromWindow(focused.getWindowToken(), 0);
@@ -176,6 +180,12 @@ public final class MainActivity extends Activity {
         brandName.addView(text("价值罗盘", 18, ink, true));
         brandName.addView(text("VALUECOMPASS", 10, muted, true));
         brand.addView(brandName);
+        if (compactBack && back != null) {
+            brandName.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            Button goBack = compactButton("返回列表", false);
+            goBack.setOnClickListener(view -> back.run());
+            brand.addView(goBack, new LinearLayout.LayoutParams(dp(92), -2));
+        }
         header.addView(brand);
         root.addView(header);
         divider(root);
@@ -196,7 +206,7 @@ public final class MainActivity extends Activity {
             root.addView(nav);
         }
         setContentView(root);
-        if (back != null) action(body, "返回列表", back);
+        if (!compactBack && back != null) action(body, "返回列表", back);
         TextView heading = text(title, 25, ink, true);
         if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         body.addView(heading);
@@ -250,7 +260,7 @@ public final class MainActivity extends Activity {
             if (row != null) {
                 rowCard(body, value(row, "rank") + "  " + value(row, "name"),
                     id + " · " + value(row, "industry"), value(row, "score") + " 分",
-                    () -> showMarketDetail(row, market));
+                    () -> showMarketDetail(row));
             } else {
                 rowCard(body, value(company, "name"), id + " · " + marketName(company), "未评分",
                     () -> showUnscored(company));
@@ -408,20 +418,10 @@ public final class MainActivity extends Activity {
         if (rows.isEmpty()) target.addView(text("这个筛选范围暂无记录。", 15, muted, false));
     }
 
-    private void showMarketDetail(JSONObject row, JSONObject market) {
+    private void showMarketDetail(JSONObject row) {
         back = this::showBoard;
-        layout(value(row, "name") + " · 市场观察");
-        note(value(row, "security") + " · " + value(row, "industry"));
-        line("可比候选排名", value(row, "rank"));
+        layout(value(row, "name"), true);
         researchReason(row);
-        line("总市值", amount(row, "market_cap_cny", "CNY"));
-        line("归母净利 TTM", amount(row, "net_income_ttm_cny", "CNY"));
-        line("同业估值样本", value(row, "valuation_peers"));
-        line("行情时间", value(row, "quote_timestamp_shanghai"));
-        note("行情来源：腾讯证券。归母净利 TTM 使用下列三个报告期计算。");
-        for (JSONObject earning : objects(market.optJSONArray("earnings"))) {
-            note(value(earning, "period") + " · " + value(earning, "source"));
-        }
         JSONObject company = directory.get(value(row, "security"));
         if (company != null) action(body, "打开公司数据", () -> showCompany(company));
     }
@@ -632,25 +632,142 @@ public final class MainActivity extends Activity {
 
     private void showQuickRating(JSONObject company, JSONObject row, Runnable previous) {
         back = previous;
-        layout(value(company, "name") + " · 快照初评");
-        note("行情日 " + tradeDate + " · 同行业比较");
+        layout(value(company, "name") + " · 快照初评", true);
         researchReason(row);
-        line("行情时间", value(row, "quote_timestamp_shanghai"));
-        action(body, "查看研究依据", () -> showMarketDetail(row, market));
         action(body, "连接研究服务获取详细评测", this::connectionSettings);
     }
 
     private void researchReason(JSONObject row) {
-        body.addView(scoreCard("快照研究分", value(row, "score"), "研究优先级 · 不代表买入建议", true), rowSpacing());
-        section("入榜原因");
-        note(value(row, "reason"));
-        line("财务质量 · 60%", value(row, "quality_percentile") + " 分位 · " + value(row, "peer_count") + " 家");
-        note("净资产收益率 " + amount(row, "roe", "ratio") + " · 净利率 " + amount(row, "net_margin", "ratio"));
-        line("低市盈率 · 40%", value(row, "value_percentile") + " 分位 · " + value(row, "valuation_peers") + " 家");
-        note("市盈率 TTM " + amount(row, "pe_ttm", "multiple") + " · 每股经营现金流 "
-            + amount(row, "operating_cash_per_share", "CNY"));
-        note("财报期 " + value(market, "period") + " · 披露 " + value(row, "disclosed"));
-        note("按行业样本量校正分位，小样本的极端分数向中间收敛。初筛未覆盖全部风险。");
+        note(value(row, "security") + "  ·  " + value(row, "industry") + "  ·  " + tradeDate);
+        LinearLayout summary = column();
+        summary.setBackground(shape(HERO, HERO, 14));
+        summary.setPadding(dp(16), dp(9), dp(16), dp(12));
+        LinearLayout score = new LinearLayout(this);
+        score.setGravity(Gravity.CENTER_VERTICAL);
+        score.addView(text("快照研究分", 13, HERO_MUTED, true), navWidth());
+        score.addView(text("全榜第 " + value(row, "rank") + " 名", 14, HERO_ACCENT, true));
+        summary.addView(score);
+        TextView points = text(value(row, "score") + " / 1000", 27, Color.WHITE, true);
+        android.text.SpannableString styled = new android.text.SpannableString(points.getText());
+        styled.setSpan(new android.text.style.RelativeSizeSpan(0.55f),
+            styled.toString().indexOf(" /"), styled.length(), 0);
+        points.setText(styled);
+        summary.addView(points);
+        summary.addView(text("仅供研究排序，不代表买入建议", 13, HERO_MUTED, false));
+        body.addView(summary, rowSpacing());
+
+        TextView heading = text("入榜原因", 18, ink, true);
+        heading.setPadding(0, dp(8), 0, dp(2));
+        body.addView(heading);
+        body.addView(text(value(row, "reason"), 15, ink, false));
+        dimension("财务质量", "60%", row, "quality_percentile", "peer_count",
+            "净资产收益率", ResearchDisplay.number(row, "roe", "%"),
+            "净利率", ResearchDisplay.number(row, "net_margin", "%"));
+        dimension("低市盈率", "40%", row, "value_percentile", "valuation_peers",
+            "市盈率 TTM", ResearchDisplay.number(row, "pe_ttm", " 倍"),
+            "每股经营现金流", ResearchDisplay.number(row, "operating_cash_per_share", " 元"));
+        LinearLayout facts = column();
+        facts.setBackground(card());
+        facts.setPadding(dp(14), dp(9), dp(14), dp(9));
+        LinearLayout amounts = new LinearLayout(this);
+        metric(amounts, "总市值", ResearchDisplay.money(row, "market_cap_cny"));
+        metric(amounts, "归母净利 TTM", ResearchDisplay.money(row, "net_income_ttm_cny"));
+        facts.addView(amounts);
+        divider(facts);
+        facts.addView(text("报告期  " + value(market, "period") + "    披露  " + value(row, "disclosed"), 13, muted, false));
+        JSONObject capture = market.optJSONObject("captures");
+        String source = ResearchDisplay.source(capture);
+        String timestamp = capture != null && "day".equals(capture.optString("precision"))
+            ? tradeDate + " 收盘日线" : ResearchDisplay.time(row);
+        facts.addView(text("行情  " + source + "  ·  " + timestamp, 13, muted, false));
+        if (capture != null && "close_cny_times_total_shares".equals(capture.optString("capital_method"))) {
+            facts.addView(text("市值按收盘价 × 总股本估算", 13, muted, false));
+        }
+        String financial = value(market.optJSONArray("earnings") == null ? null :
+            market.optJSONArray("earnings").optJSONObject(0), "source");
+        if (financial.startsWith("akshare:stock_lrb_em")) {
+            facts.addView(text("财报  东方财富（AKShare）", 13, muted, false));
+        }
+        body.addView(facts, rowSpacing());
+        note("同行样本越小，极端分位越向中间收敛。初筛未覆盖全部风险。");
+        addEvidence(row);
+    }
+
+    private void dimension(String title, String weight, JSONObject row, String key, String peers,
+                           String labelA, String valueA, String labelB, String valueB) {
+        LinearLayout panel = column();
+        panel.setPadding(dp(14), dp(8), dp(14), dp(10));
+        panel.setBackground(card());
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleRow.addView(text(title + "  " + weight, 16, ink, true), navWidth());
+        double p = row.optDouble(key, Double.NaN);
+        boolean valid = p >= 0 && p <= 100;
+        titleRow.addView(text(valid ? trim(BigDecimal.valueOf(p)) + " 分位" : "暂缺", 16, accent, true));
+        panel.addView(titleRow);
+        if (valid) {
+            LinearLayout track = new LinearLayout(this);
+            track.setBackground(shape(border, border, 3));
+            track.setWeightSum(100);
+            View fill = new View(this);
+            fill.setBackground(shape(accent, accent, 3));
+            track.addView(fill, new LinearLayout.LayoutParams(0, -1, (float) p));
+            LinearLayout.LayoutParams bar = new LinearLayout.LayoutParams(-1, dp(5));
+            bar.setMargins(0, dp(5), 0, dp(4));
+            panel.addView(track, bar);
+        }
+        panel.addView(text("可比同行  " + value(row, peers) + " 家", 12, muted, false));
+        LinearLayout cells = new LinearLayout(this);
+        metric(cells, labelA, valueA);
+        metric(cells, labelB, valueB);
+        panel.addView(cells);
+        body.addView(panel, rowSpacing());
+    }
+
+    private void metric(LinearLayout parent, String label, String shown) {
+        LinearLayout pair = column();
+        pair.addView(text(label, 13, muted, false));
+        TextView value = text(shown, 17, ink, true);
+        value.setPadding(0, 0, dp(4), dp(4));
+        pair.addView(value);
+        parent.addView(pair, navWidth());
+    }
+
+    private void addEvidence(JSONObject row) {
+        LinearLayout details = column();
+        details.setVisibility(View.GONE);
+        details.setBackground(card());
+        pad(details, 14);
+        String expand = "展开计算依据与原始来源";
+        Button toggle = action(body, expand, null);
+        toggle.setOnClickListener(v -> {
+            boolean opening = details.getVisibility() != View.VISIBLE;
+            toggle.setText(opening ? "收起计算依据与原始来源" : expand);
+            details.setVisibility(opening ? View.VISIBLE : View.GONE);
+        });
+        details.addView(text("市盈率 = 总市值 ÷ 近四季归母净利", 15, ink, true));
+        details.addView(text("总市值  " + amount(row, "market_cap_cny", "CNY"), 14, muted, false));
+        details.addView(text("归母净利 TTM  " + amount(row, "net_income_ttm_cny", "CNY"), 14, muted, false));
+        details.addView(text("每股经营现金流仅供核查，不计入低市盈率分位。", 13, muted, false));
+        List<JSONObject> periods = objects(market.optJSONArray("earnings"));
+        List<JSONObject> inputs = objects(row.optJSONArray("earnings_inputs"));
+        Set<String> sources = new java.util.LinkedHashSet<>();
+        if (periods.size() == 3) {
+            details.addView(text("当期累计 ＋ 上年全年 − 上年同期累计", 14, ink, true));
+        }
+        for (int i = 0; i < periods.size(); i++) {
+            JSONObject period = periods.get(i);
+            sources.add(value(period, "source"));
+            JSONObject input = i < inputs.size() ? inputs.get(i) : null;
+            divider(details);
+            details.addView(text(value(period, "period") + "   " +
+                amount(input, "parent_net_income_cny", "CNY"), 14, ink, true));
+            details.addView(text("披露  " + value(input, "disclosed"), 13, muted, false));
+        }
+        details.addView(text("原始来源", 15, ink, true));
+        details.addView(text(value(market.optJSONObject("captures"), "source"), 13, muted, false));
+        for (String source : sources) details.addView(text(source, 13, muted, false));
+        body.addView(details, rowSpacing());
     }
 
     private void showCompany(JSONObject company) {
@@ -947,7 +1064,7 @@ public final class MainActivity extends Activity {
         button.setSelected(selected);
         button.setBackground(ripple(shape(selected ? soft : surface, selected ? soft : surface, 10)));
         if (selected) button.setTypeface(null, Typeface.BOLD);
-        button.setOnClickListener(view -> click.run());
+        if (click != null) button.setOnClickListener(view -> click.run());
         return button;
     }
 
@@ -1032,7 +1149,7 @@ public final class MainActivity extends Activity {
         button.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         button.setPadding(dp(13), dp(10), dp(10), dp(10));
         button.setMinimumHeight(dp(48));
-        button.setOnClickListener(view -> click.run());
+        if (click != null) button.setOnClickListener(view -> click.run());
         target.addView(button, rowSpacing());
         return button;
     }
