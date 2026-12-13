@@ -1,5 +1,7 @@
 # ValueCompass · 价值罗盘
 
+**接续开发请先读 [Codex 交接首页](CODEX_HANDOVER.md)**。当前安卓开发成果在 `codex/valuecompass-build` 分支，详见 [项目状态](docs/PROJECT_STATE.md)。
+
 个人 A 股企业基本面研究基础工程。V0.1 提供真实数据采集、可追溯财报、基础指标和验证页面。当前阶段的证据与限制见 [验收报告](reports/V0.1_FOUNDATION_REPORT.md)。
 
 Web 与 PWA 的前端规范、视觉证据和复测说明见 [设计系统](docs/design/DESIGN_SYSTEM.md) 与 [界面验收](docs/design/UI_ACCEPTANCE.md)。

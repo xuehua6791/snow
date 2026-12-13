@@ -1,5 +1,7 @@
 # 项目状态
 
+最新交接见 [Codex 接手入口](../CODEX_HANDOVER.md) 和 [下一步任务](FUTURE_TASKS.md)。下文包含各阶段历史覆盖，Android 809 的数据以 [809 验证报告](../reports/ANDROID_809.md) 为准。
+
 集成分支 `codex/valuecompass-build` 已推进至 V0.9 收盘与分组候选，SQLite 最新迁移 `0008`。V0.1 独立保存在 [PR #1](https://github.com/xuehua6791/snow/pull/1)，后续工作保存在 [PR #2](https://github.com/xuehua6791/snow/pull/2)。V0.8 是通向 V1.0 的间迭代刻度。
 
 - 手机端可导入代码/CSV、保存分组、指定评测数量、续跑并查询评分证据。全市场财报初筛与正式价值榜各自呈现真实覆盖。
