@@ -42,3 +42,8 @@ export function displayValue(value: string | null, unit: string): string {
 export function displayDate(value: string | null): string {
   return value ? value.slice(0, 19).replace('T', ' ') + ' UTC' : '暂无'
 }
+
+// Stored detail ratings and their original rule thresholds remain on a 0–100 scale.
+export function detailedScore(value?: number | null): string {
+  return value == null ? '暂缺' : (value * 10).toFixed(1)
+}

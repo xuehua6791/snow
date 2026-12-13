@@ -70,3 +70,14 @@ export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   if (!response.ok) throw new Error(body.error?.message ?? '请求失败')
   return body as T
 }
+
+export async function send<T>(path: string, data?: unknown, method = 'POST'): Promise<T> {
+  const response = await fetch('/api/v1' + path, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: data === undefined ? undefined : JSON.stringify(data),
+  })
+  const body = await response.json()
+  if (!response.ok) throw new Error(body.error?.message ?? '请求失败')
+  return body as T
+}

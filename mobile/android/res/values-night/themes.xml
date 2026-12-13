@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="ValueCompassTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#91DCCB</item>
+    </style>
+</resources>

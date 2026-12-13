@@ -28,7 +28,7 @@ def main() -> None:
         with urlopen(args.base + "/api/v1" + path, timeout=10) as response:
             return json.load(response)
 
-    assert get("/health")["database_revision"] == "0001"
+    assert get("/health")["database_revision"] >= "0001"
     for code, name in SAMPLES.items():
         path = f"/securities/{code}"
         profile = get(path)

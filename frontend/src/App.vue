@@ -1,8 +1,22 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, ref } from 'vue'
 import { get, type Company, type MetricReport, type Observation, type Quality, type Security, type Update } from './api'
+import AppShell from './ui/AppShell.vue'
+import UiButton from './ui/UiButton.vue'
+import UiState from './ui/UiState.vue'
+import UiDisclosure from './ui/UiDisclosure.vue'
+import { Search } from 'lucide-vue-next'
 import { datasets, displayDate, displayValue, labels, states } from './display'
 
+const ResearchDesk = defineAsyncComponent(() => import('./ResearchDesk.vue'))
+const DailyBoard = defineAsyncComponent(() => import('./DailyBoard.vue'))
+const pageHash = ref(location.hash)
+const showResearch = computed(() => pageHash.value === '#research' || pageHash.value.startsWith('#research/'))
+const showBoard = computed(() => pageHash.value === '#board')
+const activeSnapshot = computed(() => showResearch.value ? pageHash.value.split('/')[1] : undefined)
+function routeResearch() { pageHash.value = location.hash }
+window.addEventListener('hashchange', routeResearch)
+onBeforeUnmount(() => window.removeEventListener('hashchange', routeResearch))
 const PriceChart = defineAsyncComponent(() => import('./PriceChart.vue'))
 const query = ref('')
 const results = ref<Security[]>([])
@@ -106,29 +120,34 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <header class="masthead">
-    <div class="shell"><a class="brand" href="/">价值罗盘</a><a class="api-link" href="/docs">API 文档</a></div>
-  </header>
-  <main class="shell">
+  <AppShell :route="showResearch ? 'research' : showBoard ? 'board' : 'company'">
+    <ResearchDesk v-if="showResearch" :snapshot-id="activeSnapshot" />
+    <DailyBoard v-else-if="showBoard" />
+    <template v-else>
+    <header class="page-heading"><h1>公司数据</h1><p>查询企业资料、财务报表与数据来源。</p></header>
     <section class="search-panel">
-      <h1>企业数据验证</h1>
       <form role="search" @submit.prevent="search">
         <label for="query">证券代码或企业名称</label>
         <div class="search-row">
           <input id="query" v-model="query" maxlength="60" autocomplete="off" placeholder="例如 000786 或 北新建材" required />
-          <button type="submit" :disabled="searching">搜索</button>
+          <UiButton type="submit" :disabled="searching"><Search :size="18" aria-hidden="true" />{{ searching ? '搜索中' : '搜索' }}</UiButton>
         </div>
       </form>
-      <p v-if="searchMessage" role="status">{{ searchMessage }}</p>
+      <UiState v-if="searchMessage" tone="info">{{ searchMessage }}</UiState>
+      <div v-else-if="!company && !loading && !searching && !results.length" class="examples">
+        <span class="muted">查询示例</span>
+        <UiButton v-for="example in [{ name: '北新建材', code: '000786' }, { name: '贵州茅台', code: '600519' }]"
+          :key="example.code" variant="secondary" @click="query = example.code; search()">{{ example.name }}</UiButton>
+      </div>
       <ul v-if="results.length > 1" class="results">
         <li v-for="security in results" :key="security.id">
-          <button type="button" class="result" @click="open(security)">{{ security.name ?? '名称缺失' }} · {{ security.id }}</button>
+          <UiButton variant="secondary" class="result" @click="open(security)">{{ security.name ?? '名称缺失' }} · {{ security.id }}</UiButton>
         </li>
       </ul>
     </section>
 
-    <p v-if="loading" role="status">正在读取本地数据…</p>
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <UiState v-if="loading" tone="loading">正在读取本地数据…</UiState>
+    <UiState v-if="error" tone="error">{{ error }}</UiState>
     <template v-if="company">
       <section class="panel company">
         <div>
@@ -141,12 +160,13 @@ onBeforeUnmount(() => {
           <div><dt>上市日期</dt><dd>{{ company.profile?.values.listed_on ?? '缺失' }}</dd></div>
           <div><dt>证券状态</dt><dd>{{ company.profile?.values.status ?? '待核实' }}</dd></div>
           <div><dt>数据来源</dt><dd>{{ company.profile?.source ?? '缺失' }}</dd></div>
+          <div><dt>入库时间</dt><dd>{{ displayDate(company.profile?.retrieved_utc ?? null) }}</dd></div>
         </dl>
       </section>
 
       <section class="panel">
         <h2>财务报表与指标</h2>
-        <p v-if="!metric?.available_periods.length">暂无可读取的财报数据。</p>
+        <UiState v-if="!metric?.available_periods.length" tone="empty">暂无可读取的财报数据。</UiState>
         <template v-else>
           <label for="period">报告期</label>
           <select id="period" :value="period" @change="changePeriod">
@@ -159,8 +179,8 @@ onBeforeUnmount(() => {
               <span v-else class="muted">{{ states[item.status] ?? item.status }}</span>
             </div>
           </div>
-          <details v-for="row in currentReports" :key="row.dataset">
-            <summary>{{ datasets[row.dataset] }}</summary>
+          <UiDisclosure v-for="row in currentReports" :key="row.dataset">
+            <template #title>{{ datasets[row.dataset] }}</template>
             <p class="muted">披露 {{ row.disclosed ?? '缺失' }} · 版本 {{ row.revision }} · {{ row.source }}</p>
             <dl>
               <template v-for="(field, name) in row.values" :key="name">
@@ -170,7 +190,7 @@ onBeforeUnmount(() => {
                 </div>
               </template>
             </dl>
-          </details>
+          </UiDisclosure>
         </template>
       </section>
 
@@ -188,8 +208,8 @@ onBeforeUnmount(() => {
         <p v-for="(coverage, name) in quality?.current_fields" :key="name" class="muted">
           {{ datasets[name] }}字段 {{ coverage.known }} / {{ coverage.total }}
         </p>
-        <details v-for="entry in updates" :key="entry.source + entry.dataset + entry.variant">
-          <summary>{{ datasets[entry.dataset] }} {{ labels[entry.variant] ?? '' }} · {{ states[entry.status] ?? entry.status }}</summary>
+        <UiDisclosure v-for="entry in updates" :key="entry.source + entry.dataset + entry.variant">
+          <template #title>{{ datasets[entry.dataset] }} {{ labels[entry.variant] ?? '' }} · {{ states[entry.status] ?? entry.status }}</template>
           <dl>
             <div><dt>数据来源</dt><dd>{{ entry.publisher }} · {{ entry.source }}</dd></div>
             <div><dt>上次尝试</dt><dd>{{ displayDate(entry.attempted_utc) }}</dd></div>
@@ -197,8 +217,9 @@ onBeforeUnmount(() => {
             <div v-if="entry.last_failure_utc"><dt>最后失败</dt><dd>{{ displayDate(entry.last_failure_utc) }}</dd></div>
             <div v-if="entry.last_failure_reason"><dt>失败原因</dt><dd>{{ entry.last_failure_reason }}</dd></div>
           </dl>
-        </details>
+        </UiDisclosure>
       </section>
     </template>
-  </main>
+    </template>
+  </AppShell>
 </template>

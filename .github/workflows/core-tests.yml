@@ -31,3 +31,50 @@ jobs:
       - run: npm --prefix frontend ci --no-audit --no-fund
       - run: npm --prefix frontend test
       - run: npm --prefix frontend run build
+
+  windows:
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test native Windows startup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:VC_PORT = '8137'
+          $stdout = Join-Path $env:RUNNER_TEMP 'valuecompass-windows.out'
+          $stderr = Join-Path $env:RUNNER_TEMP 'valuecompass-windows.err'
+          $process = Start-Process -FilePath 'powershell.exe' -ArgumentList @(
+            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '.\scripts\start-windows.ps1'
+          ) -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          try {
+            $ready = $false
+            for ($attempt = 0; $attempt -lt 120; $attempt++) {
+              if ($process.HasExited) { throw "Windows startup exited with code $($process.ExitCode)" }
+              try {
+                $health = Invoke-RestMethod 'http://127.0.0.1:8137/api/v1/health' -TimeoutSec 2
+                if ($health.status -eq 'ok' -and $health.database_revision) {
+                  $manifest = Invoke-RestMethod 'http://127.0.0.1:8137/manifest.webmanifest' -TimeoutSec 2
+                  if ($manifest.display -eq 'standalone') { $ready = $true; break }
+                }
+              } catch {
+                Start-Sleep -Seconds 2
+              }
+            }
+            if (-not $ready) { throw 'Windows startup did not deliver a healthy API and manifest' }
+          } finally {
+            Get-Content $stdout, $stderr -ErrorAction SilentlyContinue
+            if (-not $process.HasExited) { taskkill.exe /PID $process.Id /T /F | Out-Host }
+          }
+      - name: Run Windows core tests
+        run: uv run --locked pytest
+      - name: Check migrated Windows database
+        run: uv run --locked alembic -c backend/alembic.ini check

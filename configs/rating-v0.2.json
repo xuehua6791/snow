@@ -1,0 +1,32 @@
+{
+  "version": "0.2.0-initial",
+  "quality_weight": 75,
+  "valuation_weight": 25,
+  "minimum_coverage": 0.75,
+  "minimum_high_confidence_coverage": 0.95,
+  "maximum_annual_age_days": 550,
+  "maximum_market_age_days": 10,
+  "minimum_pe_history": 120,
+  "valuation_history_days": 390,
+  "sectors": ["general"],
+  "groups": {
+    "quality": {
+      "roe": [12, 0, 0.20],
+      "gross_margin": [8, 0.05, 0.40],
+      "revenue_growth": [7, -0.15, 0.20],
+      "adjusted_profit_growth": [8, -0.25, 0.25],
+      "operating_cash_to_profit": [8, 0.2, 1.30],
+      "fcf_margin": [7, -0.10, 0.15],
+      "debt_asset_ratio": [9, 0.80, 0.25],
+      "current_ratio": [6, 0.65, 2.0],
+      "roa": [6, 0, 0.10],
+      "goodwill_to_equity": [4, 0.40, 0]
+    },
+    "valuation": {
+      "pe": [8, 45, 10],
+      "pb": [4, 6, 1.2],
+      "historical_pe_percentile": [8, 0.90, 0.10],
+      "fcf_yield": [5, 0, 0.10]
+    }
+  }
+}
